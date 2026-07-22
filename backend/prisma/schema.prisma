@@ -1,0 +1,274 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+model User {
+  id            String   @id @default(uuid())
+  name          String
+  email         String   @unique
+  password_hash String
+  role          String   @default("user")
+  userGroup     String?  @default("Keine")
+  permissions   String   @default("dashboard,customers,leads,products,kanban,procurement,sales,calendar,timetracking,nextcloud,ai,settings")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  cards         Card[]
+}
+
+model Customer {
+  id             String         @id @default(uuid())
+  type           String         @default("lead")
+  company_name   String?
+  contact_person String
+  email          String?
+  phone          String?
+  address        String?
+  first_name      String?
+  last_name       String?
+  street          String?
+  zip             String?
+  city            String?
+  salutation      String?
+  customer_number String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  // Lead Import Metadata (e.g. from Facebook Ads)
+  fb_lead_id     String?
+  ad_id          String?
+  ad_name        String?
+  adset_id       String?
+  adset_name     String?
+  campaign_id    String?
+  campaign_name  String?
+  form_id        String?
+  form_name      String?
+  is_organic     Boolean?
+  platform       String?
+  lead_status    String?
+  reminder_date  DateTime?
+  contact_date   DateTime?
+  contact_status String?
+  whatsapp_sent  Boolean   @default(false)
+  interactions   Interaction[]
+  salesOrders    SalesOrder[]
+  cards          Card[]
+  contracts      Contract[]
+}
+
+model Interaction {
+  id          String   @id @default(uuid())
+  customer_id String
+  customer    Customer @relation(fields: [customer_id], references: [id])
+  type        String
+  notes       String?
+  date        DateTime @default(now())
+}
+
+model Category {
+  id       String    @id @default(uuid())
+  name     String
+  products Product[]
+}
+
+model Product {
+  id              String              @id @default(uuid())
+  category_id     String?
+  category        Category?           @relation(fields: [category_id], references: [id])
+  manufacturer_id String?
+  manufacturer    Manufacturer?       @relation(fields: [manufacturer_id], references: [id])
+  sku             String              @unique
+  name            String
+  description     String?
+  price           Float
+  cost            Float
+  stock_quantity  Int                 @default(0)
+  image_url       String?
+  po_items        PurchaseOrderItem[]
+  so_items        SalesOrderItem[]
+  procurements    Procurement[]
+  contracts       Contract[]
+}
+
+model Supplier {
+  id             String          @id @default(uuid())
+  name           String
+  contact_email  String?
+  phone          String?
+  address        String?
+  purchaseOrders PurchaseOrder[]
+}
+
+model PurchaseOrder {
+  id          String              @id @default(uuid())
+  supplier_id String
+  supplier    Supplier            @relation(fields: [supplier_id], references: [id])
+  order_date  DateTime            @default(now())
+  status      String              @default("pending")
+  totalAmount Float               @default(0)
+  items       PurchaseOrderItem[]
+}
+
+model PurchaseOrderItem {
+  id                String        @id @default(uuid())
+  purchase_order_id String
+  purchaseOrder     PurchaseOrder @relation(fields: [purchase_order_id], references: [id], onDelete: Cascade)
+  product_id        String
+  product           Product       @relation(fields: [product_id], references: [id])
+  quantity          Int
+  unit_cost         Float
+}
+
+model SalesOrder {
+  id          String           @id @default(uuid())
+  customer_id String
+  customer    Customer         @relation(fields: [customer_id], references: [id])
+  order_date  DateTime         @default(now())
+  status      String           @default("quote")
+  totalAmount Float            @default(0)
+  items       SalesOrderItem[]
+}
+
+model SalesOrderItem {
+  id             String     @id @default(uuid())
+  sales_order_id String
+  salesOrder     SalesOrder @relation(fields: [sales_order_id], references: [id], onDelete: Cascade)
+  product_id     String
+  product        Product    @relation(fields: [product_id], references: [id])
+  quantity       Int
+  unit_price     Float
+}
+
+model Board {
+  id      String   @id @default(uuid())
+  name    String
+  columns Column[]
+}
+
+model Column {
+  id             String @id @default(uuid())
+  board_id       String
+  board          Board  @relation(fields: [board_id], references: [id], onDelete: Cascade)
+  title          String
+  position_order Int    @default(0)
+  cards          Card[]
+}
+
+model Card {
+  id                  String    @id @default(uuid())
+  column_id           String
+  column              Column    @relation(fields: [column_id], references: [id], onDelete: Cascade)
+  title               String
+  description         String?
+  assigned_user_id    String?
+  assigned_user       User?     @relation(fields: [assigned_user_id], references: [id])
+  related_customer_id String?
+  related_customer    Customer? @relation(fields: [related_customer_id], references: [id])
+  position_order      Int       @default(0)
+}
+
+model FileAttachment {
+  id          String   @id @default(uuid())
+  file_name   String
+  file_path   String
+  mime_type   String
+  entity_type String
+  entity_id   String
+  uploaded_at DateTime @default(now())
+}
+
+model Manufacturer {
+  id             String        @id @default(uuid())
+  name           String
+  contact_person String?
+  email          String?
+  phone          String?
+  address        String?
+  procurements   Procurement[]
+  products       Product[]
+}
+
+model Procurement {
+  id              String       @id @default(uuid())
+  order_id        String?
+  manufacturer_id String
+  manufacturer    Manufacturer @relation(fields: [manufacturer_id], references: [id], onDelete: Cascade)
+  product_id      String
+  product         Product      @relation(fields: [product_id], references: [id])
+  purchase_price  Float
+  quantity        Int
+  shipping_method String
+  status          String       @default("Bestellt")
+  comment         String?
+  invoice_number  String?
+  shipping_cost   Float?       @default(0)
+  other_cost      Float?       @default(0)
+  bank_fee        Float?       @default(0)
+  pi_file         String?
+  ci_file         String?
+  pl_file         String?
+  payment_file    String?
+  order_date      DateTime     @default(now())
+  arrival_date    DateTime?
+  payment_date    DateTime?
+}
+
+model Setting {
+  key   String @id
+  value String
+}
+
+model Contract {
+  id              String    @id @default(uuid())
+  title           String
+  contract_number String    @unique
+  customer_id     String
+  customer        Customer  @relation(fields: [customer_id], references: [id], onDelete: Cascade)
+  start_date      DateTime
+  end_date        DateTime?
+  amount          Float     @default(0)
+  status          String    @default("Entwurf")
+  file_path       String?
+  notes           String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  // Rental Contract Specific Fields
+  contract_type            String    @default("Kaufvertrag")
+  product_id               String?
+  product                  Product?  @relation(fields: [product_id], references: [id], onDelete: SetNull)
+  salutation_kundendaten   String?
+  first_name_kundendaten   String?
+  street_kundendaten       String?
+  zip_kundendaten          String?
+  city_kundendaten         String?
+  serial_number            String?
+  warranty                 String?
+  rental_duration          String?
+  additional_products      String?
+  included_shots           String?
+  company_name_gewerbe     String?
+  dob_gewerbe              String?
+  last_name_gewerbe        String?
+  first_name_gewerbe       String?
+  street_gewerbe           String?
+  zip_ort_gewerbe          String?
+  phone_gewerbe            String?
+  mobile_gewerbe           String?
+  email_gewerbe            String?
+  country_gewerbe          String?
+  monthly_rent             Float?
+  deposit                  Float?
+  guarantor_last_name      String?
+  guarantor_first_name     String?
+  guarantor_dob            String?
+  guarantor_street         String?
+  guarantor_zip_ort        String?
+  guarantor_phone          String?
+  guarantor_email          String?
+}

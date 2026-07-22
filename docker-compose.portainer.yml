@@ -1,0 +1,26 @@
+version: '3.8'
+
+services:
+  backend:
+    image: crm_backend:latest
+    container_name: crm_backend
+    restart: always
+    ports:
+      - "3001:3001"
+    environment:
+      - PORT=3001
+      - DATABASE_URL=file:./dev.db
+    volumes:
+      - C:/Users/ALI/.gemini/antigravity/scratch/CRM/backend/prisma:/app/prisma
+      - C:/Users/ALI/.gemini/antigravity/scratch/CRM/backend/dev.db:/app/dev.db
+      - C:/Users/ALI/.gemini/antigravity/scratch/CRM/backend/uploads:/app/uploads
+
+  frontend:
+    image: crm_frontend:latest
+    container_name: crm_frontend
+    restart: always
+    ports:
+      - "3000:80"
+      - "80:80"
+    depends_on:
+      - backend

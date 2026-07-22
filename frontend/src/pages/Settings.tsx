@@ -1,0 +1,1730 @@
+import { useState, useEffect } from 'react';
+import axios from 'axios';
+import { Plus, Trash2, FolderPlus, FileSpreadsheet, Lock, Check, Link, Play, RefreshCw, Users, Shield, Key, Building, Upload, Truck, FileText } from 'lucide-react';
+
+interface Category {
+  id: string;
+  name: string;
+}
+
+const Settings = () => {
+  // Authorization State
+  const [isAuthorized, setIsAuthorized] = useState(() => {
+    return sessionStorage.getItem('settings_authorized') === 'true';
+  });
+  const [password, setPassword] = useState('');
+  const [passwordError, setPasswordError] = useState('');
+
+  // Main Page State
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [newCategoryName, setNewCategoryName] = useState('');
+  const [importStatus, setImportStatus] = useState('');
+  const [selectedCategoryIds, setSelectedCategoryIds] = useState<string[]>([]);
+
+  // User Management State
+  const [users, setUsers] = useState<any[]>([]);
+  const [loadingUsers, setLoadingUsers] = useState(true);
+  const [newUserName, setNewUserName] = useState('');
+  const [newUserEmail, setNewUserEmail] = useState('');
+  const [newUserPassword, setNewUserPassword] = useState('');
+  const [newUserRole, setNewUserRole] = useState('user');
+  const [selectedUserGroup, setSelectedUserGroup] = useState('Keine');
+  const [userGroups, setUserGroups] = useState<string[]>(['Vertrieb', 'Einkauf', 'Support', 'Geschäftsleitung']);
+  const [newUserGroup, setNewUserGroup] = useState('');
+  const [savingUserGroups, setSavingUserGroups] = useState(false);
+  const [savedUserGroups, setSavedUserGroups] = useState(false);
+
+  // User Editing State
+  const [editingUser, setEditingUser] = useState<any | null>(null);
+
+  // Group Editing State
+  const [editingGroupIdx, setEditingGroupIdx] = useState<number | null>(null);
+  const [editingGroupName, setEditingGroupName] = useState('');
+  const [renamingGroup, setRenamingGroup] = useState(false);
+
+  // Permissions State
+  const defaultPermissions = [
+    'dashboard', 'customers', 'leads', 'products', 'kanban',
+    'procurement', 'sales', 'calendar', 'contracts', 'timetracking', 'nextcloud', 'ai', 'settings'
+  ];
+  const [userPermissions, setUserPermissions] = useState<string[]>(defaultPermissions);
+  
+  // GDPR State
+  const [gdprStrict, setGdprStrict] = useState(false);
+  const [activeSettingsTab, setActiveSettingsTab] = useState<'general' | 'integrations' | 'letterhead' | 'categories' | 'shipping' | 'users' | 'import' | 'contracts'>('general');
+  const [contractTermsMietvertrag, setContractTermsMietvertrag] = useState('');
+  const [contractTermsBuergschaft, setContractTermsBuergschaft] = useState('');
+  const [contractTermsFooter, setContractTermsFooter] = useState('');
+  const [contractTermsKaufvertrag, setContractTermsKaufvertrag] = useState('');
+  const [contractTermsDeclaration, setContractTermsDeclaration] = useState('');
+  const [contractTermsKaufvertragAgb, setContractTermsKaufvertragAgb] = useState('');
+  const [savingContracts, setSavingContracts] = useState(false);
+  const [savedContracts, setSavedContracts] = useState(false);
+  const [timeTrackingUrl, setTimeTrackingUrl] = useState('');
+  const [nextcloudUrl, setNextcloudUrl] = useState('');
+  const [aiUrl, setAiUrl] = useState('');
+  const [weatherCity, setWeatherCity] = useState('Berlin');
+  const [weatherApiKey, setWeatherApiKey] = useState('');
+
+  // Briefkopf States
+  const [briefkopfCompany, setBriefkopfCompany] = useState('NexCRM GmbH');
+  const [briefkopfStreet, setBriefkopfStreet] = useState('Technologiepark 12');
+  const [briefkopfCity, setBriefkopfCity] = useState('10115 Berlin');
+  const [briefkopfEmail, setBriefkopfEmail] = useState('info@nexcrm.de');
+  const [briefkopfWebsite, setBriefkopfWebsite] = useState('www.nexcrm.de');
+  const [briefkopfDirector, setBriefkopfDirector] = useState('Dr. Max Mustermann');
+  const [briefkopfRegister, setBriefkopfRegister] = useState('HRB 98765 B, Amtsgericht Berlin');
+  const [briefkopfVatId, setBriefkopfVatId] = useState('DE 123 456 789');
+  const [briefkopfTaxId, setBriefkopfTaxId] = useState('');
+  const [briefkopfBank, setBriefkopfBank] = useState('Sparkasse Berlin');
+  const [briefkopfIban, setBriefkopfIban] = useState('DE76 1203 0000 1234 5678 90');
+  const [briefkopfBic, setBriefkopfBic] = useState('WELADED1XXX');
+  const [briefkopfLogo, setBriefkopfLogo] = useState('');
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [savingIntegrations, setSavingIntegrations] = useState(false);
+  const [savedIntegrations, setSavedIntegrations] = useState(false);
+  const [savingBriefkopf, setSavingBriefkopf] = useState(false);
+  const [savedBriefkopf, setSavedBriefkopf] = useState(false);
+
+  // Shipping Methods
+  const [shippingMethods, setShippingMethods] = useState<string[]>(['Standard Versand', 'Express Luftfracht', 'Seefracht (LCL)', 'FedEx / DHL Express']);
+  const [newShippingMethod, setNewShippingMethod] = useState('');
+
+  // Speditionen
+  const [speditionen, setSpeditionen] = useState<string[]>(['DHL Global Forwarding', 'Kühne + Nagel', 'DB Schenker', 'DSV']);
+  const [newSpedition, setNewSpedition] = useState('');
+  const [savingSpeditionen, setSavingSpeditionen] = useState(false);
+  const [savedSpeditionen, setSavedSpeditionen] = useState(false);
+
+  const saveSetting = async (key: string, value: string) => {
+    try {
+      await axios.post('http://localhost:3001/api/settings', { [key]: value });
+    } catch (error) {
+      console.error(`Error saving setting ${key}:`, error);
+    }
+  };
+
+  const fetchSettings = async () => {
+    try {
+      const { data } = await axios.get('http://localhost:3001/api/settings');
+      if (data.contract_terms_mietvertrag !== undefined) setContractTermsMietvertrag(data.contract_terms_mietvertrag);
+      if (data.contract_terms_buergschaft !== undefined) setContractTermsBuergschaft(data.contract_terms_buergschaft);
+      if (data.contract_terms_footer !== undefined) setContractTermsFooter(data.contract_terms_footer);
+      if (data.contract_terms_kaufvertrag !== undefined) setContractTermsKaufvertrag(data.contract_terms_kaufvertrag);
+      if (data.contract_terms_declaration !== undefined) setContractTermsDeclaration(data.contract_terms_declaration);
+      if (data.contract_terms_kaufvertrag_agb !== undefined) setContractTermsKaufvertragAgb(data.contract_terms_kaufvertrag_agb);
+      
+      if (data.gdpr_strict !== undefined) setGdprStrict(data.gdpr_strict === 'true');
+      if (data.time_tracking_url !== undefined) setTimeTrackingUrl(data.time_tracking_url);
+      if (data.nextcloud_url !== undefined) setNextcloudUrl(data.nextcloud_url);
+      if (data.ai_url !== undefined) setAiUrl(data.ai_url);
+      if (data.weather_city !== undefined) setWeatherCity(data.weather_city);
+      if (data.weather_api_key !== undefined) setWeatherApiKey(data.weather_api_key);
+      
+      if (data.briefkopf_company !== undefined) setBriefkopfCompany(data.briefkopf_company);
+      if (data.briefkopf_street !== undefined) setBriefkopfStreet(data.briefkopf_street);
+      if (data.briefkopf_city !== undefined) setBriefkopfCity(data.briefkopf_city);
+      if (data.briefkopf_email !== undefined) setBriefkopfEmail(data.briefkopf_email);
+      if (data.briefkopf_website !== undefined) setBriefkopfWebsite(data.briefkopf_website);
+      if (data.briefkopf_director !== undefined) setBriefkopfDirector(data.briefkopf_director);
+      if (data.briefkopf_register !== undefined) setBriefkopfRegister(data.briefkopf_register);
+      if (data.briefkopf_vatid !== undefined) setBriefkopfVatId(data.briefkopf_vatid);
+      if (data.briefkopf_taxid !== undefined) setBriefkopfTaxId(data.briefkopf_taxid);
+      if (data.briefkopf_bank !== undefined) setBriefkopfBank(data.briefkopf_bank);
+      if (data.briefkopf_iban !== undefined) setBriefkopfIban(data.briefkopf_iban);
+      if (data.briefkopf_bic !== undefined) setBriefkopfBic(data.briefkopf_bic);
+      if (data.briefkopf_logo !== undefined) {
+        let stored = data.briefkopf_logo;
+        if (stored.includes('3001//uploads')) {
+          stored = stored.replace('3001//uploads', '3001/uploads');
+          saveSetting('briefkopf_logo', stored);
+        }
+        setBriefkopfLogo(stored);
+      }
+      if (data.shipping_methods !== undefined) {
+        setShippingMethods(data.shipping_methods.split(',').filter((m: string) => m.trim() !== ''));
+      }
+      if (typeof data.speditionen === 'string') {
+        setSpeditionen(data.speditionen.split(',').filter((m: string) => m.trim() !== ''));
+      }
+      if (typeof data.user_groups === 'string') {
+        setUserGroups(data.user_groups.split(',').filter((g: string) => g.trim() !== ''));
+      }
+    } catch (error) {
+      console.error('Error fetching settings:', error);
+    }
+  };
+
+  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('entity_type', 'briefkopf');
+
+    setUploadingLogo(true);
+    try {
+      const response = await axios.post('http://localhost:3001/api/uploads', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' }
+      });
+      const cleanPath = response.data.file_path.startsWith('/') ? response.data.file_path : `/${response.data.file_path}`;
+      const fullPath = `http://localhost:3001${cleanPath}`;
+      setBriefkopfLogo(fullPath);
+      saveSetting('briefkopf_logo', fullPath);
+    } catch (error) {
+      console.error('Error uploading logo', error);
+      alert('Fehler beim Hochladen des Logos.');
+    } finally {
+      setUploadingLogo(false);
+    }
+  };
+
+  const handleSaveIntegrations = async () => {
+    setSavingIntegrations(true);
+    setSavedIntegrations(false);
+    try {
+      await Promise.all([
+        saveSetting('time_tracking_url', timeTrackingUrl),
+        saveSetting('nextcloud_url', nextcloudUrl),
+        saveSetting('ai_url', aiUrl),
+        saveSetting('weather_city', weatherCity),
+        saveSetting('weather_api_key', weatherApiKey)
+      ]);
+      setSavedIntegrations(true);
+      setTimeout(() => setSavedIntegrations(false), 3000);
+    } catch (error) {
+      console.error('Error saving integrations', error);
+    } finally {
+      setSavingIntegrations(false);
+    }
+  };
+
+  const handleSaveBriefkopf = async () => {
+    setSavingBriefkopf(true);
+    setSavedBriefkopf(false);
+    try {
+      await Promise.all([
+        saveSetting('briefkopf_company', briefkopfCompany),
+        saveSetting('briefkopf_street', briefkopfStreet),
+        saveSetting('briefkopf_city', briefkopfCity),
+        saveSetting('briefkopf_email', briefkopfEmail),
+        saveSetting('briefkopf_website', briefkopfWebsite),
+        saveSetting('briefkopf_director', briefkopfDirector),
+        saveSetting('briefkopf_register', briefkopfRegister),
+        saveSetting('briefkopf_vatid', briefkopfVatId),
+        saveSetting('briefkopf_taxid', briefkopfTaxId),
+        saveSetting('briefkopf_bank', briefkopfBank),
+        saveSetting('briefkopf_iban', briefkopfIban),
+        saveSetting('briefkopf_bic', briefkopfBic)
+      ]);
+      setSavedBriefkopf(true);
+      setTimeout(() => setSavedBriefkopf(false), 3000);
+    } catch (error) {
+      console.error('Error saving Briefkopf', error);
+      alert('Fehler beim Speichern der Briefkopf-Daten.');
+    } finally {
+      setSavingBriefkopf(false);
+    }
+  };
+
+  const handleSaveSpeditionen = async () => {
+    setSavingSpeditionen(true);
+    setSavedSpeditionen(false);
+    try {
+      await saveSetting('speditionen', speditionen.join(','));
+      setSavedSpeditionen(true);
+      setTimeout(() => setSavedSpeditionen(false), 3000);
+    } catch (error) {
+      console.error('Error saving Speditionen', error);
+      alert('Fehler beim Speichern der Speditionen.');
+    } finally {
+      setSavingSpeditionen(false);
+    }
+  };
+
+  const handleSaveUserGroups = async () => {
+    setSavingUserGroups(true);
+    setSavedUserGroups(false);
+    try {
+      await saveSetting('user_groups', userGroups.join(','));
+      setSavedUserGroups(true);
+      setTimeout(() => setSavedUserGroups(false), 3000);
+    } catch (error) {
+      console.error('Error saving User Groups', error);
+      alert('Fehler beim Speichern der Benutzergruppen.');
+    } finally {
+      setSavingUserGroups(false);
+    }
+  };
+
+  const handleRemoveLogo = () => {
+    setBriefkopfLogo('');
+    saveSetting('briefkopf_logo', '');
+  };
+
+  const handleSaveContracts = async () => {
+    setSavingContracts(true);
+    setSavedContracts(false);
+    try {
+      await Promise.all([
+        saveSetting('contract_terms_mietvertrag', contractTermsMietvertrag),
+        saveSetting('contract_terms_buergschaft', contractTermsBuergschaft),
+        saveSetting('contract_terms_footer', contractTermsFooter),
+        saveSetting('contract_terms_kaufvertrag', contractTermsKaufvertrag),
+        saveSetting('contract_terms_declaration', contractTermsDeclaration),
+        saveSetting('contract_terms_kaufvertrag_agb', contractTermsKaufvertragAgb)
+      ]);
+      setSavedContracts(true);
+      setTimeout(() => setSavedContracts(false), 3000);
+    } catch (error) {
+      console.error('Error saving contract terms', error);
+      alert('Fehler beim Speichern der Vertragsdaten.');
+    } finally {
+      setSavingContracts(false);
+    }
+  };
+
+  useEffect(() => {
+    saveSetting('gdpr_strict', String(gdprStrict));
+  }, [gdprStrict]);
+
+  useEffect(() => {
+    if (isAuthorized) {
+      fetchSettings();
+      fetchCategories();
+      fetchUsers();
+    }
+  }, [isAuthorized]);
+
+  const fetchCategories = async () => {
+    try {
+      const response = await axios.get('http://localhost:3001/api/categories');
+      setCategories(response.data);
+      setSelectedCategoryIds([]);
+    } catch (error) {
+      console.error('Error fetching categories', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handlePasswordSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (password === '0815') {
+      setIsAuthorized(true);
+      sessionStorage.setItem('settings_authorized', 'true');
+      setPasswordError('');
+    } else {
+      setPasswordError('Falsches Passwort. Bitte versuchen Sie es erneut.');
+    }
+  };
+
+  const handleAddCategory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newCategoryName.trim()) return;
+
+    try {
+      await axios.post('http://localhost:3001/api/categories', {
+        name: newCategoryName
+      });
+      setNewCategoryName('');
+      fetchCategories();
+    } catch (error) {
+      console.error('Error creating category', error);
+      alert('Fehler beim Erstellen der Kategorie.');
+    }
+  };
+
+  const handleDeleteCategory = async (id: string) => {
+    if (!confirm('Möchten Sie diese Kategorie wirklich löschen? Zugeordnete Produkte verlieren diese Kategorie (sie werden jedoch nicht gelöscht).')) {
+      return;
+    }
+    try {
+      await axios.delete(`http://localhost:3001/api/categories/${id}`);
+      fetchCategories();
+    } catch (error) {
+      console.error('Error deleting category', error);
+      alert('Fehler beim Löschen der Kategorie.');
+    }
+  };
+
+  const handleBulkDeleteCategories = async () => {
+    if (selectedCategoryIds.length === 0) return;
+    if (!confirm(`Möchten Sie diese ${selectedCategoryIds.length} Kategorien wirklich löschen? Zugeordnete Produkte verlieren diese Kategorien (sie werden jedoch nicht gelöscht).`)) {
+      return;
+    }
+    try {
+      await axios.post('http://localhost:3001/api/categories/bulk-delete', {
+        ids: selectedCategoryIds
+      });
+      fetchCategories();
+    } catch (error) {
+      console.error('Error bulk deleting categories', error);
+      alert('Fehler beim Löschen der Kategorien.');
+    }
+  };
+
+  const handleCSVUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setImportStatus('Lese Datei...');
+    const reader = new FileReader();
+    reader.onload = async (event) => {
+      try {
+        const text = event.target?.result as string;
+        if (!text) throw new Error('Datei ist leer');
+
+        const lines = text.split('\n').map(line => line.trim()).filter(line => line.length > 0);
+        if (lines.length < 2) {
+          throw new Error('CSV muss eine Header-Zeile und mindestens eine Daten-Zeile enthalten.');
+        }
+
+        const headerLine = lines[0];
+        const separator = headerLine.includes(';') ? ';' : ',';
+        const headers = headerLine.split(separator).map(h => h.trim().replace(/^["']|["']$/g, '').toLowerCase());
+
+        const cleanPrice = (val: string) => {
+          if (!val) return 0;
+          const cleaned = val.replace(',', '.').replace(/[^0-9.]/g, '');
+          return parseFloat(cleaned) || 0;
+        };
+
+        const products = [];
+        for (let i = 1; i < lines.length; i++) {
+          const values = lines[i].split(separator).map(v => v.trim().replace(/^["']|["']$/g, ''));
+          
+          const row: any = {};
+          headers.forEach((header, index) => {
+            row[header] = values[index];
+          });
+
+          // Map the user's specific German/WordPress CSV headers
+          const sku = row["artikelnummer"] || row["sku"] || row["id"];
+          const name = row["name"] || row["titel"] || row["title"];
+
+          if (!sku || !name) continue;
+
+          products.push({
+            sku: String(sku),
+            name: String(name),
+            description: row["beschreibung"] || row["kurzbeschreibung"] || '',
+            price: cleanPrice(row["regulärer preis"] || row["regular price"] || row["preis"] || row["price"] || row["angebotspreis"]),
+            stock_quantity: parseInt(row["bestand"]) || parseInt(row["stock_quantity"]) || 0,
+            category_name: row["kategorien"] || row["kategorie"] || ''
+          });
+        }
+
+        setImportStatus(`Kompiliere ${products.length} Produkte für Import...`);
+
+        const res = await axios.post('http://localhost:3001/api/products/bulk', products);
+        
+        if (res.data.success) {
+          setImportStatus(`Erfolgreich! ${res.data.count} von ${products.length} Produkten importiert.`);
+          alert(`Erfolgreich! ${res.data.count} Produkte wurden hinzugefügt.`);
+        } else {
+          throw new Error('Import-Schnittstelle meldet Fehler');
+        }
+
+      } catch (err: any) {
+        console.error(err);
+        setImportStatus(`Fehler beim Import: ${err.message}`);
+        alert(`Importfehler: ${err.message}`);
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  const fetchUsers = async () => {
+    try {
+      const response = await axios.get('http://localhost:3001/api/users');
+      setUsers(response.data);
+    } catch (error) {
+      console.error('Error fetching users', error);
+    } finally {
+      setLoadingUsers(false);
+    }
+  };
+
+  const handleAddUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newUserName.trim() || !newUserEmail.trim()) return;
+    if (!editingUser && !newUserPassword.trim()) return;
+
+    try {
+      const payload = {
+        name: newUserName,
+        email: newUserEmail,
+        password: newUserPassword,
+        role: newUserRole,
+        userGroup: selectedUserGroup,
+        permissions: userPermissions.join(',')
+      };
+
+      if (editingUser) {
+        await axios.put(`http://localhost:3001/api/users/${editingUser.id}`, payload);
+        setEditingUser(null);
+      } else {
+        await axios.post('http://localhost:3001/api/users', payload);
+      }
+      setNewUserName('');
+      setNewUserEmail('');
+      setNewUserPassword('');
+      setNewUserRole('user');
+      setSelectedUserGroup('Keine');
+      setUserPermissions(defaultPermissions);
+      fetchUsers();
+    } catch (error: any) {
+      console.error('Error saving user', error);
+      alert('Fehler beim Speichern des Benutzers: ' + (error.response?.data?.error || error.message));
+    }
+  };
+
+  const handleEditUserClick = (u: any) => {
+    setEditingUser(u);
+    setNewUserName(u.name);
+    setNewUserEmail(u.email);
+    setNewUserPassword('');
+    setNewUserRole(u.role);
+    setSelectedUserGroup(u.userGroup || 'Keine');
+    if (u.permissions) {
+      setUserPermissions(u.permissions.split(',').map((p: string) => p.trim()));
+    } else {
+      setUserPermissions([]);
+    }
+  };
+
+  const handleCancelEditUser = () => {
+    setEditingUser(null);
+    setNewUserName('');
+    setNewUserEmail('');
+    setNewUserPassword('');
+    setNewUserRole('user');
+    setSelectedUserGroup('Keine');
+    setUserPermissions(defaultPermissions);
+  };
+
+  const handleRenameGroupSave = async (idx: number) => {
+    const oldName = userGroups[idx];
+    const newName = editingGroupName.trim();
+    if (!newName || oldName === newName) {
+      setEditingGroupIdx(null);
+      return;
+    }
+
+    setRenamingGroup(true);
+    try {
+      await axios.post('http://localhost:3001/api/users/rename-group', { oldName, newName });
+      
+      const updated = [...userGroups];
+      updated[idx] = newName;
+      setUserGroups(updated);
+      await axios.post('http://localhost:3001/api/settings', { user_groups: updated.join(',') });
+
+      setEditingGroupIdx(null);
+      fetchUsers();
+    } catch (error) {
+      console.error('Error renaming user group', error);
+      alert('Fehler beim Umbenennen der Benutzergruppe.');
+    } finally {
+      setRenamingGroup(false);
+    }
+  };
+
+  const handleDeleteUser = async (id: string) => {
+    if (!confirm('Möchten Sie diesen Benutzer wirklich löschen?')) {
+      return;
+    }
+    try {
+      await axios.delete(`http://localhost:3001/api/users/${id}`);
+      fetchUsers();
+    } catch (error) {
+      console.error('Error deleting user', error);
+      alert('Fehler beim Löschen des Benutzers.');
+    }
+  };
+
+  if (!isAuthorized) {
+    return (
+      <div className="animate-fade-in" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '70vh' }}>
+        <div className="glass-panel" style={{ width: '100%', maxWidth: '400px', textAlign: 'center' }}>
+          <div style={{ padding: '16px', background: 'rgba(59, 130, 246, 0.1)', borderRadius: '50%', width: 'fit-content', margin: '0 auto 20px auto', color: 'var(--accent-primary)' }}>
+            <Lock size={32} />
+          </div>
+          <h2 style={{ marginBottom: '8px' }}>Einstellungen geschützt</h2>
+          <p style={{ color: 'var(--text-secondary)', fontSize: '14px', marginBottom: '24px' }}>
+            Dieser Bereich benötigt ein Passwort zum Entsperren.
+          </p>
+
+          <form onSubmit={handlePasswordSubmit}>
+            <div className="form-group" style={{ textAlign: 'left' }}>
+              <label>Passwort eingeben</label>
+              <input 
+                type="password" 
+                className="form-control" 
+                value={password} 
+                onChange={e => setPassword(e.target.value)}
+                placeholder="••••••"
+                required 
+              />
+              {passwordError && <p style={{ color: 'var(--danger)', fontSize: '12px', marginTop: '8px' }}>{passwordError}</p>}
+            </div>
+            <button type="submit" className="btn btn-primary" style={{ width: '100%', justifyContent: 'center', marginTop: '8px' }}>
+              Entsperren
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="animate-fade-in" style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+      
+      {/* Page Header */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+        <h1>Einstellungen</h1>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--success)', fontSize: '14px' }}>
+          <Check size={16} /> Bereich entsperrt (0815)
+        </div>
+      </div>
+      <p className="page-subtitle" style={{ marginTop: '-16px' }}>Verwalten Sie Ihre Systemkonfiguration, Stammdaten, Imports und Schnittstellen.</p>
+
+      {/* Tabs navigation */}
+      <div style={{ display: 'flex', gap: '12px', borderBottom: '1px solid var(--border-color)', paddingBottom: '12px', marginBottom: '8px', flexWrap: 'wrap' }}>
+        <button 
+          onClick={() => setActiveSettingsTab('general')}
+          style={{
+            background: 'none', border: 'none', padding: '8px 16px', cursor: 'pointer',
+            fontWeight: 600, color: activeSettingsTab === 'general' ? 'var(--accent-primary)' : 'var(--text-secondary)',
+            borderBottom: activeSettingsTab === 'general' ? '2px solid var(--accent-primary)' : 'none',
+            fontSize: '15px', display: 'flex', alignItems: 'center', gap: '8px'
+          }}
+        >
+          <Shield size={18} /> Allgemein &amp; DSGVO
+        </button>
+        <button 
+          onClick={() => setActiveSettingsTab('integrations')}
+          style={{
+            background: 'none', border: 'none', padding: '8px 16px', cursor: 'pointer',
+            fontWeight: 600, color: activeSettingsTab === 'integrations' ? 'var(--accent-primary)' : 'var(--text-secondary)',
+            borderBottom: activeSettingsTab === 'integrations' ? '2px solid var(--accent-primary)' : 'none',
+            fontSize: '15px', display: 'flex', alignItems: 'center', gap: '8px'
+          }}
+        >
+          <Link size={18} /> Integrationen
+        </button>
+        <button 
+          onClick={() => setActiveSettingsTab('letterhead')}
+          style={{
+            background: 'none', border: 'none', padding: '8px 16px', cursor: 'pointer',
+            fontWeight: 600, color: activeSettingsTab === 'letterhead' ? 'var(--accent-primary)' : 'var(--text-secondary)',
+            borderBottom: activeSettingsTab === 'letterhead' ? '2px solid var(--accent-primary)' : 'none',
+            fontSize: '15px', display: 'flex', alignItems: 'center', gap: '8px'
+          }}
+        >
+          <Building size={18} /> Briefkopf
+        </button>
+        <button 
+          onClick={() => setActiveSettingsTab('categories')}
+          style={{
+            background: 'none', border: 'none', padding: '8px 16px', cursor: 'pointer',
+            fontWeight: 600, color: activeSettingsTab === 'categories' ? 'var(--accent-primary)' : 'var(--text-secondary)',
+            borderBottom: activeSettingsTab === 'categories' ? '2px solid var(--accent-primary)' : 'none',
+            fontSize: '15px', display: 'flex', alignItems: 'center', gap: '8px'
+          }}
+        >
+          <FolderPlus size={18} /> Kategorien
+        </button>
+        <button 
+          onClick={() => setActiveSettingsTab('shipping')}
+          style={{
+            background: 'none', border: 'none', padding: '8px 16px', cursor: 'pointer',
+            fontWeight: 600, color: activeSettingsTab === 'shipping' ? 'var(--accent-primary)' : 'var(--text-secondary)',
+            borderBottom: activeSettingsTab === 'shipping' ? '2px solid var(--accent-primary)' : 'none',
+            fontSize: '15px', display: 'flex', alignItems: 'center', gap: '8px'
+          }}
+        >
+          <Truck size={18} /> Versandarten
+        </button>
+        <button 
+          onClick={() => setActiveSettingsTab('users')}
+          style={{
+            background: 'none', border: 'none', padding: '8px 16px', cursor: 'pointer',
+            fontWeight: 600, color: activeSettingsTab === 'users' ? 'var(--accent-primary)' : 'var(--text-secondary)',
+            borderBottom: activeSettingsTab === 'users' ? '2px solid var(--accent-primary)' : 'none',
+            fontSize: '15px', display: 'flex', alignItems: 'center', gap: '8px'
+          }}
+        >
+          <Users size={18} /> Benutzer
+        </button>
+        <button 
+          onClick={() => setActiveSettingsTab('import')}
+          style={{
+            background: 'none', border: 'none', padding: '8px 16px', cursor: 'pointer',
+            fontWeight: 600, color: activeSettingsTab === 'import' ? 'var(--accent-primary)' : 'var(--text-secondary)',
+            borderBottom: activeSettingsTab === 'import' ? '2px solid var(--accent-primary)' : 'none',
+            fontSize: '15px', display: 'flex', alignItems: 'center', gap: '8px'
+          }}
+        >
+          <FileSpreadsheet size={18} /> Datenimport (CSV)
+        </button>
+        <button 
+          onClick={() => setActiveSettingsTab('contracts')}
+          style={{
+            background: 'none', border: 'none', padding: '8px 16px', cursor: 'pointer',
+            fontWeight: 600, color: activeSettingsTab === 'contracts' ? 'var(--accent-primary)' : 'var(--text-secondary)',
+            borderBottom: activeSettingsTab === 'contracts' ? '2px solid var(--accent-primary)' : 'none',
+            fontSize: '15px', display: 'flex', alignItems: 'center', gap: '8px'
+          }}
+        >
+          <FileText size={18} /> Vertragsdaten (Textbausteine)
+        </button>
+      </div>
+
+      {/* Tab contents */}
+      <div className="animate-fade-in">
+        {activeSettingsTab === 'general' && (
+          <div className="glass-panel">
+            <h3 style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '24px' }}>
+              <Shield size={24} color="var(--accent-secondary)" />
+              Richtlinien &amp; DSGVO-Konformität
+            </h3>
+            
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '32px', alignItems: 'start' }}>
+              {/* Policy Text & System Rules */}
+              <div>
+                <h4 style={{ marginBottom: '12px', fontSize: '15px' }}>CRM-Systemrichtlinien (EU-DSGVO)</h4>
+                <div style={{ fontSize: '13px', color: 'var(--text-secondary)', lineHeight: '1.6', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  <p>
+                    <strong>1. Datensparsamkeit:</strong> Kundendaten und Leads werden ausschließlich lokal in der SQLite-Datenbank verschlüsselt/gespeichert und dienen rein dem internen Kundenbeziehungsmanagement.
+                  </p>
+                  <p>
+                    <strong>2. Recht auf Auskunft &amp; Löschung:</strong> Kundendaten können über das CRM-Panel vollständig gelöscht werden (z.B. beim Löschen eines Leads oder Kunden).
+                  </p>
+                  <p>
+                    <strong>3. Passwortrichtlinie:</strong> Der Einstellungsbereich ist durch ein vordefiniertes Passwort (<code>0815</code>) geschützt, um unbefugten Zugriff auf sensible Kundendaten zu sperren.
+                  </p>
+                </div>
+              </div>
+
+              {/* GDPR settings controls */}
+              <div style={{ borderLeft: '1px solid var(--border-color)', paddingLeft: '32px' }}>
+                <h4 style={{ marginBottom: '16px', fontSize: '15px' }}>Sicherheits- &amp; Datenschutz-Konfiguration</h4>
+                
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', padding: '16px', background: 'rgba(15, 23, 42, 0.3)', border: '1px solid var(--border-color)', borderRadius: '8px' }}>
+                  <input 
+                    type="checkbox" 
+                    id="gdpr-strict-toggle"
+                    checked={gdprStrict} 
+                    onChange={e => setGdprStrict(e.target.checked)}
+                    style={{ cursor: 'pointer', marginTop: '4px' }}
+                  />
+                  <div>
+                    <label htmlFor="gdpr-strict-toggle" style={{ fontWeight: 500, cursor: 'pointer', display: 'block', marginBottom: '4px' }}>
+                      Strenger DSGVO-Modus
+                    </label>
+                    <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
+                      Aktiviert die anonymisierte Protokollierung von Kundenaktivitäten und schränkt den Datenexport für normale Benutzerrollen ein.
+                    </span>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '20px', padding: '12px', background: 'rgba(16, 185, 129, 0.1)', borderLeft: '3px solid var(--success)', borderRadius: '4px', fontSize: '12px', color: 'var(--text-secondary)' }}>
+                  <Check size={16} color="var(--success)" />
+                  <span>Die Datenbank erfüllt lokale Datenschutzbestimmungen.</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeSettingsTab === 'integrations' && (
+          <div className="glass-panel" style={{ maxWidth: '600px' }}>
+            <h3 style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '20px' }}>
+              <Link size={20} color="var(--accent-secondary)" />
+              Externe Integrationen verwalten
+            </h3>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '14px', marginBottom: '20px' }}>
+              Konfigurieren Sie Links zu externen Software-Schnittstellen für die Sidebar-Navigation.
+            </p>
+            
+            <div className="form-group">
+              <label>Zeiterfassung URL</label>
+              <input 
+                type="url" 
+                className="form-control" 
+                placeholder="https://zeiterfassung.ihre-firma.de" 
+                value={timeTrackingUrl}
+                onChange={e => setTimeTrackingUrl(e.target.value)}
+              />
+              <span style={{ fontSize: '12px', color: 'var(--text-secondary)', display: 'block', marginTop: '4px' }}>
+                Geben Sie die Web-URL Ihrer Zeiterfassungs-Software ein. Der Link erscheint in der Sidebar.
+              </span>
+            </div>
+
+            <div className="form-group" style={{ marginTop: '20px' }}>
+              <label>Nextcloud URL</label>
+              <input 
+                type="url" 
+                className="form-control" 
+                placeholder="https://nextcloud.ihre-firma.de" 
+                value={nextcloudUrl}
+                onChange={e => setNextcloudUrl(e.target.value)}
+              />
+              <span style={{ fontSize: '12px', color: 'var(--text-secondary)', display: 'block', marginTop: '4px' }}>
+                Geben Sie die Web-URL Ihrer Nextcloud-Instanz ein. Der Link erscheint in der Sidebar.
+              </span>
+            </div>
+
+            <div className="form-group" style={{ marginTop: '20px' }}>
+              <label>KI URL (Künstliche Intelligenz)</label>
+              <input 
+                type="url" 
+                className="form-control" 
+                placeholder="https://chatgpt.com oder lokale KI" 
+                value={aiUrl}
+                onChange={e => setAiUrl(e.target.value)}
+              />
+              <span style={{ fontSize: '12px', color: 'var(--text-secondary)', display: 'block', marginTop: '4px' }}>
+                Geben Sie die Web-URL Ihrer KI-Anwendung ein. Der Link erscheint in der Sidebar.
+              </span>
+            </div>
+
+            <div style={{ marginTop: '24px', paddingTop: '16px', borderTop: '1px solid var(--border-color)' }}>
+              <h4 style={{ fontSize: '15px', color: 'var(--accent-primary)', marginBottom: '16px' }}>Wetter-Widget Konfiguration</h4>
+              
+              <div className="form-group">
+                <label>Stadt für Wetterbericht</label>
+                <input 
+                  type="text" 
+                  className="form-control" 
+                  placeholder="z. B. Berlin" 
+                  value={weatherCity}
+                  onChange={e => setWeatherCity(e.target.value)}
+                />
+              </div>
+
+              <div className="form-group" style={{ marginTop: '16px' }}>
+                <label>OpenWeatherMap API-Key (Optional)</label>
+                <input 
+                  type="text" 
+                  className="form-control" 
+                  placeholder="Geben Sie Ihren API-Schlüssel ein (z. B. 4a3f...)" 
+                  value={weatherApiKey}
+                  onChange={e => setWeatherApiKey(e.target.value)}
+                />
+                <span style={{ fontSize: '12px', color: 'var(--text-secondary)', display: 'block', marginTop: '4px' }}>
+                  Wird benötigt, um echte Wetterdaten für die gewählte Stadt auf dem Dashboard anzuzeigen. Wenn leer, wird ein simulierter Wetterbericht angezeigt.
+                </span>
+              </div>
+            </div>
+
+            <div style={{ marginTop: '30px', display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <button 
+                className="btn btn-primary" 
+                onClick={handleSaveIntegrations}
+                disabled={savingIntegrations}
+              >
+                {savingIntegrations ? 'Speichere...' : 'Integrationen speichern'}
+              </button>
+              {savedIntegrations && (
+                <span style={{ color: 'var(--success)', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '14px' }}>
+                  <Check size={16} /> Erfolgreich gespeichert
+                </span>
+              )}
+            </div>
+          </div>
+        )}
+
+        {activeSettingsTab === 'letterhead' && (
+          <div className="glass-panel" style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+            <h3 style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '8px' }}>
+              <Building size={24} color="var(--accent-primary)" />
+              Briefkopf-Daten verwalten
+            </h3>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '14px', marginTop: '-16px' }}>
+              Tragen Sie hier alle Details ein, die auf Ihren Angeboten und Rechnungen (PDF-Druck) erscheinen sollen.
+            </p>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '24px' }}>
+              {/* Spalte 1: Firmendaten */}
+              <div>
+                <h4 style={{ marginBottom: '16px', fontSize: '15px', color: 'var(--accent-secondary)' }}>Firmendaten</h4>
+                <div className="form-group">
+                  <label>Firmenname</label>
+                  <input type="text" className="form-control" value={briefkopfCompany} onChange={e => setBriefkopfCompany(e.target.value)} />
+                </div>
+                <div className="form-group" style={{ marginTop: '12px' }}>
+                  <label>Straße &amp; Hausnummer</label>
+                  <input type="text" className="form-control" value={briefkopfStreet} onChange={e => setBriefkopfStreet(e.target.value)} />
+                </div>
+                <div className="form-group" style={{ marginTop: '12px' }}>
+                  <label>PLZ &amp; Ort</label>
+                  <input type="text" className="form-control" value={briefkopfCity} onChange={e => setBriefkopfCity(e.target.value)} />
+                </div>
+                <div className="form-group" style={{ marginTop: '12px' }}>
+                  <label>E-Mail-Adresse</label>
+                  <input type="email" className="form-control" value={briefkopfEmail} onChange={e => setBriefkopfEmail(e.target.value)} />
+                </div>
+                <div className="form-group" style={{ marginTop: '12px' }}>
+                  <label>Website URL</label>
+                  <input type="text" className="form-control" value={briefkopfWebsite} onChange={e => setBriefkopfWebsite(e.target.value)} />
+                </div>
+                
+                <div className="form-group" style={{ marginTop: '20px' }}>
+                  <label>Firmenlogo</label>
+                  {briefkopfLogo ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', alignItems: 'flex-start', background: 'rgba(255, 255, 255, 0.05)', padding: '12px', borderRadius: '8px', border: '1px dashed var(--border-color)' }}>
+                      <img src={briefkopfLogo} alt="Logo Preview" style={{ maxHeight: '60px', maxWidth: '100%', objectFit: 'contain', background: '#fff', padding: '6px', borderRadius: '4px' }} />
+                      <button type="button" className="btn btn-secondary" style={{ fontSize: '12px', padding: '6px 12px', background: 'rgba(239, 68, 68, 0.1)', color: 'var(--danger)', borderColor: 'rgba(239, 68, 68, 0.2)' }} onClick={handleRemoveLogo}>
+                        Logo entfernen
+                      </button>
+                    </div>
+                  ) : (
+                    <div style={{ border: '2px dashed var(--border-color)', borderRadius: '12px', padding: '16px', textAlign: 'center', position: 'relative', background: 'rgba(15,23,42,0.2)' }}>
+                      <Upload size={24} color="var(--text-secondary)" style={{ marginBottom: '6px' }} />
+                      <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginBottom: 0 }}>
+                        {uploadingLogo ? 'Lade hoch...' : 'Logo hochladen (PNG/JPG/WEBP)'}
+                      </p>
+                      <input 
+                        type="file" 
+                        accept="image/*" 
+                        onChange={handleLogoUpload}
+                        disabled={uploadingLogo}
+                        style={{
+                          position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', opacity: 0, cursor: 'pointer'
+                        }}
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Spalte 2: Rechtliche Angaben */}
+              <div>
+                <h4 style={{ marginBottom: '16px', fontSize: '15px', color: 'var(--accent-secondary)' }}>Rechtliche Angaben</h4>
+                <div className="form-group">
+                  <label>Geschäftsführer</label>
+                  <input type="text" className="form-control" value={briefkopfDirector} onChange={e => setBriefkopfDirector(e.target.value)} />
+                </div>
+                <div className="form-group" style={{ marginTop: '12px' }}>
+                  <label>Handelsregister (mit Amtsgericht)</label>
+                  <input type="text" className="form-control" value={briefkopfRegister} onChange={e => setBriefkopfRegister(e.target.value)} />
+                </div>
+                <div className="form-group" style={{ marginTop: '12px' }}>
+                  <label>USt-IdNr.</label>
+                  <input type="text" className="form-control" value={briefkopfVatId} onChange={e => setBriefkopfVatId(e.target.value)} />
+                </div>
+                <div className="form-group" style={{ marginTop: '12px' }}>
+                  <label>Steuernummer</label>
+                  <input type="text" className="form-control" value={briefkopfTaxId} onChange={e => setBriefkopfTaxId(e.target.value)} />
+                </div>
+              </div>
+
+              {/* Spalte 3: Bankverbindung */}
+              <div>
+                <h4 style={{ marginBottom: '16px', fontSize: '15px', color: 'var(--accent-secondary)' }}>Bankverbindung</h4>
+                <div className="form-group">
+                  <label>Bankname</label>
+                  <input type="text" className="form-control" value={briefkopfBank} onChange={e => setBriefkopfBank(e.target.value)} />
+                </div>
+                <div className="form-group" style={{ marginTop: '12px' }}>
+                  <label>IBAN</label>
+                  <input type="text" className="form-control" value={briefkopfIban} onChange={e => setBriefkopfIban(e.target.value)} />
+                </div>
+                <div className="form-group" style={{ marginTop: '12px' }}>
+                  <label>BIC</label>
+                  <input type="text" className="form-control" value={briefkopfBic} onChange={e => setBriefkopfBic(e.target.value)} />
+                </div>
+              </div>
+            </div>
+
+            <div style={{ marginTop: '20px', display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <button 
+                className="btn btn-primary" 
+                onClick={handleSaveBriefkopf}
+                disabled={savingBriefkopf}
+              >
+                {savingBriefkopf ? 'Speichere...' : 'Briefkopf speichern'}
+              </button>
+              {savedBriefkopf && (
+                <span style={{ color: 'var(--success)', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '14px' }}>
+                  <Check size={16} /> Erfolgreich gespeichert
+                </span>
+              )}
+            </div>
+            
+            <div style={{ padding: '12px 16px', background: 'rgba(16, 185, 129, 0.1)', borderLeft: '3px solid var(--success)', borderRadius: '4px', fontSize: '13px', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <Check size={16} color="var(--success)" />
+              <span>Die Angaben werden nach dem Speichern bei jedem PDF-Ausdruck angewendet.</span>
+            </div>
+          </div>
+        )}
+
+        {activeSettingsTab === 'categories' && (
+          <div className="glass-panel" style={{ maxWidth: '600px' }}>
+            <h3 style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '20px' }}>
+              <FolderPlus size={20} color="var(--accent-primary)" />
+              Kategorien verwalten
+            </h3>
+
+            <form onSubmit={handleAddCategory} style={{ display: 'flex', gap: '12px', marginBottom: '24px' }}>
+              <input 
+                type="text" 
+                className="form-control" 
+                placeholder="Neue Kategorie..." 
+                value={newCategoryName} 
+                onChange={e => setNewCategoryName(e.target.value)}
+                required 
+              />
+              <button type="submit" className="btn btn-primary" style={{ padding: '12px 20px' }}>
+                <Plus size={18} />
+              </button>
+            </form>
+
+            {selectedCategoryIds.length > 0 && (
+              <button 
+                className="btn btn-secondary" 
+                onClick={handleBulkDeleteCategories}
+                style={{ 
+                  width: '100%', 
+                  background: 'rgba(239, 68, 68, 0.1)', 
+                  borderColor: 'var(--danger)', 
+                  color: 'var(--danger)',
+                  marginBottom: '16px',
+                  justifyContent: 'center',
+                  gap: '8px'
+                }}
+              >
+                <Trash2 size={16} />
+                {selectedCategoryIds.length} ausgewählte Kategorien löschen
+              </button>
+            )}
+
+            {loading ? (
+              <p style={{ color: 'var(--text-secondary)' }}>Lade Kategorien...</p>
+            ) : categories.length === 0 ? (
+              <p style={{ color: 'var(--text-secondary)', fontStyle: 'italic' }}>Keine Kategorien angelegt.</p>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '350px', overflowY: 'auto' }}>
+                {categories.map(category => (
+                  <div 
+                    key={category.id} 
+                    style={{ 
+                      display: 'flex', 
+                      justifyContent: 'space-between', 
+                      alignItems: 'center', 
+                      padding: '12px 16px', 
+                      background: 'rgba(15, 23, 42, 0.3)', 
+                      border: '1px solid var(--border-color)', 
+                      borderRadius: '8px' 
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center' }}>
+                      <input 
+                        type="checkbox" 
+                        checked={selectedCategoryIds.includes(category.id)}
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            setSelectedCategoryIds([...selectedCategoryIds, category.id]);
+                          } else {
+                            setSelectedCategoryIds(selectedCategoryIds.filter(id => id !== category.id));
+                          }
+                        }}
+                        style={{ marginRight: '12px', cursor: 'pointer' }}
+                      />
+                      <span style={{ fontWeight: 500 }}>{category.name}</span>
+                    </div>
+                    <button 
+                      style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', opacity: 0.7 }}
+                      onClick={() => handleDeleteCategory(category.id)}
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {activeSettingsTab === 'shipping' && (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '32px', alignItems: 'start' }}>
+            <div className="glass-panel">
+              <h3 style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '20px' }}>
+                <Truck size={20} color="var(--accent-primary)" />
+                Versandarten verwalten
+              </h3>
+
+              <div style={{ display: 'flex', gap: '12px', marginBottom: '24px' }}>
+                <input 
+                  type="text" 
+                  className="form-control" 
+                  placeholder="Neue Versandart..." 
+                  value={newShippingMethod} 
+                  onChange={e => setNewShippingMethod(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' && newShippingMethod.trim()) {
+                      e.preventDefault();
+                      const newMethods = [...shippingMethods, newShippingMethod.trim()];
+                      setShippingMethods(newMethods);
+                      saveSetting('shipping_methods', newMethods.join(','));
+                      setNewShippingMethod('');
+                    }
+                  }}
+                />
+                <button 
+                  type="button" 
+                  className="btn btn-primary" 
+                  style={{ padding: '12px 20px' }}
+                  onClick={() => {
+                    if (newShippingMethod.trim()) {
+                      const newMethods = [...shippingMethods, newShippingMethod.trim()];
+                      setShippingMethods(newMethods);
+                      saveSetting('shipping_methods', newMethods.join(','));
+                      setNewShippingMethod('');
+                    }
+                  }}
+                >
+                  <Plus size={18} />
+                </button>
+              </div>
+
+              {shippingMethods.length === 0 ? (
+                <p style={{ color: 'var(--text-secondary)', fontStyle: 'italic' }}>Keine Versandarten konfiguriert.</p>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '350px', overflowY: 'auto' }}>
+                  {shippingMethods.map((method, idx) => (
+                    <div 
+                      key={idx} 
+                      style={{ 
+                        display: 'flex', 
+                        justifyContent: 'space-between', 
+                        alignItems: 'center', 
+                        padding: '12px 16px', 
+                        background: 'rgba(15, 23, 42, 0.3)', 
+                        border: '1px solid var(--border-color)', 
+                        borderRadius: '8px' 
+                      }}
+                    >
+                      <span style={{ fontWeight: 500 }}>{method}</span>
+                      <button 
+                        className="btn btn-secondary" 
+                        style={{ padding: '6px', color: 'var(--danger)', borderColor: 'transparent', background: 'transparent' }}
+                        onClick={() => {
+                          const newMethods = shippingMethods.filter((_, i) => i !== idx);
+                          setShippingMethods(newMethods);
+                          saveSetting('shipping_methods', newMethods.join(','));
+                        }}
+                        title="Löschen"
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div style={{ padding: '12px 16px', background: 'rgba(16, 185, 129, 0.1)', borderLeft: '3px solid var(--success)', borderRadius: '4px', fontSize: '13px', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '8px', marginTop: '24px' }}>
+                <Check size={16} color="var(--success)" />
+                <span>Die Versandarten stehen sofort in der Beschaffungsauswahl zur Verfügung.</span>
+              </div>
+            </div>
+
+            <div className="glass-panel">
+              <h3 style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '20px' }}>
+                <Truck size={20} color="var(--accent-primary)" />
+                Speditionen verwalten
+              </h3>
+
+              <div style={{ display: 'flex', gap: '12px', marginBottom: '24px' }}>
+                <input 
+                  type="text" 
+                  className="form-control" 
+                  placeholder="Neue Spedition..." 
+                  value={newSpedition} 
+                  onChange={e => setNewSpedition(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' && newSpedition.trim()) {
+                      e.preventDefault();
+                      setSpeditionen([...speditionen, newSpedition.trim()]);
+                      setNewSpedition('');
+                    }
+                  }}
+                />
+                <button 
+                  type="button" 
+                  className="btn btn-primary" 
+                  style={{ padding: '12px 20px' }}
+                  onClick={() => {
+                    if (newSpedition.trim()) {
+                      setSpeditionen([...speditionen, newSpedition.trim()]);
+                      setNewSpedition('');
+                    }
+                  }}
+                >
+                  <Plus size={18} />
+                </button>
+              </div>
+
+              {speditionen.length === 0 ? (
+                <p style={{ color: 'var(--text-secondary)', fontStyle: 'italic' }}>Keine Speditionen konfiguriert.</p>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '350px', overflowY: 'auto' }}>
+                  {speditionen.map((spd, idx) => (
+                    <div 
+                      key={idx} 
+                      style={{ 
+                        display: 'flex', 
+                        justifyContent: 'space-between', 
+                        alignItems: 'center', 
+                        padding: '12px 16px', 
+                        background: 'rgba(15, 23, 42, 0.3)', 
+                        border: '1px solid var(--border-color)', 
+                        borderRadius: '8px' 
+                      }}
+                    >
+                      <span style={{ fontWeight: 500 }}>{spd}</span>
+                      <button 
+                        className="btn btn-secondary" 
+                        style={{ padding: '6px', color: 'var(--danger)', borderColor: 'transparent', background: 'transparent' }}
+                        onClick={() => {
+                          setSpeditionen(speditionen.filter((_, i) => i !== idx));
+                        }}
+                        title="Löschen"
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div style={{ marginTop: '24px', display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <button 
+                  className="btn btn-primary" 
+                  onClick={handleSaveSpeditionen}
+                  disabled={savingSpeditionen}
+                >
+                  {savingSpeditionen ? 'Speichere...' : 'Speditionen speichern'}
+                </button>
+                {savedSpeditionen && (
+                  <span style={{ color: 'var(--success)', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '14px' }}>
+                    <Check size={16} /> Erfolgreich gespeichert
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeSettingsTab === 'users' && (
+          <div className="glass-panel">
+            <h3 style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '20px' }}>
+              <Users size={24} color="var(--accent-primary)" />
+              Benutzer verwalten
+            </h3>
+
+            {/* Simulation Box */}
+            <div style={{ padding: '16px', background: 'rgba(59, 130, 246, 0.1)', border: '1px solid rgba(59, 130, 246, 0.3)', borderRadius: '8px', marginBottom: '28px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
+              <div>
+                <h4 style={{ margin: 0, fontSize: '15px', color: 'var(--accent-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <Shield size={16} /> Aktiven Benutzer simulieren (Berechtigungstest)
+                </h4>
+                <p style={{ margin: '4px 0 0 0', fontSize: '12px', color: 'var(--text-secondary)' }}>
+                  Wählen Sie einen Benutzer aus, um die Dashboard-Kategorien aus seiner Sicht live zu testen.
+                </p>
+              </div>
+              <div>
+                <select 
+                  className="form-control"
+                  style={{ width: '220px' }}
+                  value={localStorage.getItem('simulated_user_id') || 'admin'}
+                  onChange={e => {
+                    const val = e.target.value;
+                    if (val === 'admin') {
+                      localStorage.removeItem('simulated_user_id');
+                      localStorage.removeItem('simulated_user_permissions');
+                    } else {
+                      localStorage.setItem('simulated_user_id', val);
+                      const selectedUser = users.find(u => u.id === val);
+                      if (selectedUser) {
+                        localStorage.setItem('simulated_user_permissions', selectedUser.permissions || '');
+                      }
+                    }
+                    window.dispatchEvent(new Event('storage'));
+                    window.location.reload();
+                  }}
+                >
+                  <option value="admin">Admin (Alles freigeschaltet)</option>
+                  {users.map(u => (
+                    <option key={u.id} value={u.id}>{u.name} ({u.role})</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '32px', alignItems: 'start' }}>
+              {/* List of existing Users */}
+              <div>
+                <h4 style={{ marginBottom: '16px', fontSize: '15px' }}>Registrierte Benutzer</h4>
+                {loadingUsers ? (
+                  <p style={{ color: 'var(--text-secondary)' }}>Lade Benutzer...</p>
+                ) : users.length === 0 ? (
+                  <p style={{ color: 'var(--text-secondary)', fontStyle: 'italic' }}>Keine Benutzer gefunden.</p>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '400px', overflowY: 'auto' }}>
+                    {users.map(u => (
+                      <div 
+                        key={u.id} 
+                        style={{ 
+                          display: 'flex', 
+                          justifyContent: 'space-between', 
+                          alignItems: 'center', 
+                          padding: '12px 16px', 
+                          background: 'rgba(15, 23, 42, 0.3)', 
+                          border: '1px solid var(--border-color)', 
+                          borderRadius: '8px' 
+                        }}
+                      >
+                        <div>
+                          <div style={{ fontWeight: 500, display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                            {u.name}
+                            <span style={{ fontSize: '10px', padding: '2px 6px', borderRadius: '4px', background: u.role === 'admin' ? 'rgba(59, 130, 246, 0.2)' : 'rgba(255, 255, 255, 0.1)', color: u.role === 'admin' ? 'var(--accent-primary)' : 'var(--text-secondary)' }}>
+                              {u.role === 'admin' ? 'Admin' : 'Benutzer'}
+                            </span>
+                            {u.userGroup && u.userGroup !== 'Keine' && (
+                              <span style={{ fontSize: '10px', padding: '2px 6px', borderRadius: '4px', background: 'rgba(16, 185, 129, 0.2)', color: 'var(--success)', border: '1px solid rgba(16, 185, 129, 0.3)' }}>
+                                {u.userGroup}
+                              </span>
+                            )}
+                          </div>
+                          <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '2px' }}>{u.email}</div>
+                        </div>
+                        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                          <button 
+                            className="btn btn-secondary" 
+                            style={{ padding: '6px 12px', fontSize: '12px' }}
+                            onClick={() => handleEditUserClick(u)}
+                            title="Benutzer bearbeiten"
+                          >
+                            Bearbeiten
+                          </button>
+                          <button 
+                            style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', opacity: 0.7 }}
+                            onClick={() => handleDeleteUser(u.id)}
+                            title="Benutzer löschen"
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Add User Form */}
+              <div style={{ borderLeft: '1px solid var(--border-color)', paddingLeft: '32px' }}>
+                <h4 style={{ marginBottom: '16px', fontSize: '15px' }}>{editingUser ? 'Benutzer bearbeiten' : 'Neuen Benutzer erstellen'}</h4>
+                <form onSubmit={handleAddUser}>
+                  <div className="form-group">
+                    <label>Name</label>
+                    <input 
+                      type="text" 
+                      className="form-control" 
+                      value={newUserName} 
+                      onChange={e => setNewUserName(e.target.value)} 
+                      required 
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label>E-Mail-Adresse</label>
+                    <input 
+                      type="email" 
+                      className="form-control" 
+                      value={newUserEmail} 
+                      onChange={e => setNewUserEmail(e.target.value)} 
+                      required 
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label>Passwort {editingUser && '(leer lassen, um nicht zu ändern)'}</label>
+                    <input 
+                      type="password" 
+                      className="form-control" 
+                      value={newUserPassword} 
+                      onChange={e => setNewUserPassword(e.target.value)} 
+                      required={!editingUser} 
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label>Rolle</label>
+                    <select 
+                      className="form-control" 
+                      value={newUserRole} 
+                      onChange={e => setNewUserRole(e.target.value)}
+                    >
+                      <option value="user">Mitarbeiter / Benutzer</option>
+                      <option value="admin">Administrator</option>
+                    </select>
+                  </div>
+
+                  <div className="form-group">
+                    <label>Benutzergruppe</label>
+                    <select 
+                      className="form-control" 
+                      value={selectedUserGroup} 
+                      onChange={e => setSelectedUserGroup(e.target.value)}
+                    >
+                      <option value="Keine">Keine Gruppe</option>
+                      {userGroups.map(g => (
+                        <option key={g} value={g}>{g}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="form-group" style={{ marginTop: '20px' }}>
+                    <label style={{ marginBottom: '10px', display: 'block' }}>Dashboard-Kategorien freigeben</label>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px 16px', background: 'rgba(15, 23, 42, 0.2)', padding: '12px 16px', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
+                      {[
+                        { key: 'dashboard', label: 'Dashboard' },
+                        { key: 'customers', label: 'Kunden' },
+                        { key: 'leads', label: 'Leads' },
+                        { key: 'products', label: 'Produkte' },
+                        { key: 'kanban', label: 'Kanban (Tasks)' },
+                        { key: 'procurement', label: 'Beschaffung' },
+                        { key: 'sales', label: 'Sales' },
+                        { key: 'contracts', label: 'Verträge' },
+                        { key: 'calendar', label: 'Kalender' },
+                        { key: 'timetracking', label: 'Zeiterfassung' },
+                        { key: 'nextcloud', label: 'Nextcloud' },
+                        { key: 'ai', label: 'KI' },
+                        { key: 'settings', label: 'Einstellungen' }
+                      ].map(item => (
+                        <label key={item.key} style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '13px', margin: 0 }}>
+                          <input 
+                            type="checkbox" 
+                            checked={userPermissions.includes(item.key)}
+                            onChange={e => {
+                              if (e.target.checked) {
+                                setUserPermissions([...userPermissions, item.key]);
+                              } else {
+                                setUserPermissions(userPermissions.filter(p => p !== item.key));
+                              }
+                            }}
+                            style={{ cursor: 'pointer' }}
+                          />
+                          {item.label}
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                  
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '24px' }}>
+                    {editingUser && (
+                      <button type="button" className="btn btn-secondary" onClick={handleCancelEditUser}>
+                        Abbrechen
+                      </button>
+                    )}
+                    <button type="submit" className="btn btn-primary" style={{ gap: '8px' }}>
+                      {editingUser ? 'Speichern' : <><Plus size={16} /> Benutzer anlegen</>}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+
+            <hr style={{ margin: '40px 0 32px 0', borderColor: 'var(--border-color)', opacity: 0.5 }} />
+
+            <div style={{ maxWidth: '600px' }}>
+              <h4 style={{ marginBottom: '8px', fontSize: '16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Shield size={18} color="var(--accent-primary)" />
+                Benutzergruppen verwalten
+              </h4>
+              <p style={{ color: 'var(--text-secondary)', fontSize: '13px', marginBottom: '20px' }}>
+                Definieren Sie hier Ihre eigenen Benutzergruppen (z. B. Vertrieb, Einkauf, Support), um Ihre Mitarbeiter zu organisieren.
+              </p>
+
+              <div style={{ display: 'flex', gap: '12px', marginBottom: '20px' }}>
+                <input 
+                  type="text" 
+                  className="form-control" 
+                  placeholder="Neue Benutzergruppe..." 
+                  value={newUserGroup} 
+                  onChange={e => setNewUserGroup(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' && newUserGroup.trim()) {
+                      e.preventDefault();
+                      setUserGroups([...userGroups, newUserGroup.trim()]);
+                      setNewUserGroup('');
+                    }
+                  }}
+                />
+                <button 
+                  type="button" 
+                  className="btn btn-primary" 
+                  style={{ padding: '12px 20px' }}
+                  onClick={() => {
+                    if (newUserGroup.trim()) {
+                      setUserGroups([...userGroups, newUserGroup.trim()]);
+                      setNewUserGroup('');
+                    }
+                  }}
+                >
+                  <Plus size={18} />
+                </button>
+              </div>
+
+              {userGroups.length === 0 ? (
+                <p style={{ color: 'var(--text-secondary)', fontStyle: 'italic', fontSize: '13px' }}>Keine Benutzergruppen konfiguriert.</p>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '250px', overflowY: 'auto', marginBottom: '20px' }}>
+                  {userGroups.map((g, idx) => (
+                    <div 
+                      key={idx} 
+                      style={{ 
+                        display: 'flex', 
+                        justifyContent: 'space-between', 
+                        alignItems: 'center', 
+                        padding: '10px 14px', 
+                        background: 'rgba(15, 23, 42, 0.3)', 
+                        border: '1px solid var(--border-color)', 
+                        borderRadius: '8px' 
+                      }}
+                    >
+                      {editingGroupIdx === idx ? (
+                        <div style={{ display: 'flex', gap: '8px', width: '100%', alignItems: 'center' }}>
+                          <input 
+                            type="text" 
+                            className="form-control" 
+                            value={editingGroupName} 
+                            onChange={e => setEditingGroupName(e.target.value)}
+                            style={{ flex: 1, padding: '6px 12px', fontSize: '14px' }}
+                            onKeyDown={e => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                handleRenameGroupSave(idx);
+                              } else if (e.key === 'Escape') {
+                                setEditingGroupIdx(null);
+                              }
+                            }}
+                          />
+                          <button 
+                            className="btn btn-primary" 
+                            style={{ padding: '6px 12px' }}
+                            onClick={() => handleRenameGroupSave(idx)}
+                            disabled={renamingGroup}
+                          >
+                            Speichern
+                          </button>
+                          <button 
+                            className="btn btn-secondary" 
+                            style={{ padding: '6px 12px' }}
+                            onClick={() => setEditingGroupIdx(null)}
+                            disabled={renamingGroup}
+                          >
+                            Abbrechen
+                          </button>
+                        </div>
+                      ) : (
+                        <>
+                          <span style={{ fontWeight: 500, fontSize: '14px' }}>{g}</span>
+                          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                            <button 
+                              className="btn btn-secondary" 
+                              style={{ padding: '6px 12px', fontSize: '12px' }}
+                              onClick={() => {
+                                setEditingGroupIdx(idx);
+                                setEditingGroupName(g);
+                              }}
+                              title="Gruppe umbenennen"
+                            >
+                              Umbenennen
+                            </button>
+                            <button 
+                              style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', opacity: 0.7 }}
+                              onClick={() => {
+                                setUserGroups(userGroups.filter((_, i) => i !== idx));
+                              }}
+                              title="Löschen"
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <button 
+                  className="btn btn-primary" 
+                  onClick={handleSaveUserGroups}
+                  disabled={savingUserGroups}
+                >
+                  {savingUserGroups ? 'Speichere...' : 'Gruppen speichern'}
+                </button>
+                {savedUserGroups && (
+                  <span style={{ color: 'var(--success)', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}>
+                    <Check size={16} /> Erfolgreich gespeichert
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeSettingsTab === 'import' && (
+          <div className="glass-panel" style={{ maxWidth: '600px' }}>
+            <h3 style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '20px' }}>
+              <FileSpreadsheet size={20} color="var(--accent-secondary)" />
+              Produkte importieren (CSV)
+            </h3>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '14px', marginBottom: '16px' }}>
+              Fügen Sie Produkte via CSV hinzu. Die Datei benötigt folgende Spaltenköpfe:
+            </p>
+            
+            <div style={{ background: 'rgba(15, 23, 42, 0.5)', padding: '10px', borderRadius: '8px', fontFamily: 'monospace', fontSize: '12px', marginBottom: '20px', border: '1px solid var(--border-color)' }}>
+              sku, name, price, cost, stock_quantity, category_id
+            </div>
+
+            <div style={{ border: '2px dashed var(--border-color)', borderRadius: '12px', padding: '24px', textAlign: 'center', position: 'relative', background: 'rgba(15,23,42,0.2)' }}>
+              <FileSpreadsheet size={32} color="var(--text-secondary)" style={{ marginBottom: '8px' }} />
+              <p style={{ fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '12px' }}>
+                CSV-Datei hier hochladen
+              </p>
+              <input 
+                type="file" 
+                accept=".csv" 
+                onChange={handleCSVUpload}
+                style={{
+                  position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', opacity: 0, cursor: 'pointer'
+                }}
+              />
+            </div>
+
+            {importStatus && (
+              <p style={{ marginTop: '12px', fontSize: '13px', fontWeight: 500, color: 'var(--accent-primary)' }}>
+                Status: {importStatus}
+              </p>
+            )}
+          </div>
+        )}
+
+        {activeSettingsTab === 'contracts' && (
+          <div className="glass-panel">
+            <h3 style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '20px' }}>
+              <FileText size={24} color="var(--accent-secondary)" />
+              Vertragstext-Bausteine anpassen
+            </h3>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '14px', marginBottom: '24px' }}>
+              Hier können Sie die vordefinierten Rechtstexte und Boilerplates anpassen, die beim Drucken der Verträge automatisch verwendet werden.
+            </p>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+              <div className="form-group">
+                <label style={{ fontWeight: 600, display: 'block', marginBottom: '8px' }}>
+                  1. Mietvertrag: Allgemeine Bedingungen (Mietvertrag & Leasing)
+                </label>
+                <textarea
+                  className="form-control"
+                  style={{ minHeight: '120px', fontFamily: 'monospace', fontSize: '13px', lineHeight: '1.5' }}
+                  value={contractTermsMietvertrag}
+                  onChange={(e) => setContractTermsMietvertrag(e.target.value)}
+                  placeholder="Standard-Bedingungen für Mietverträge..."
+                />
+              </div>
+
+              <div className="form-group">
+                <label style={{ fontWeight: 600, display: 'block', marginBottom: '8px' }}>
+                  2. Mietvertrag: Angaben zum Bürgen (Bürgschaftserklärung)
+                </label>
+                <textarea
+                  className="form-control"
+                  style={{ minHeight: '120px', fontFamily: 'monospace', fontSize: '13px', lineHeight: '1.5' }}
+                  value={contractTermsBuergschaft}
+                  onChange={(e) => setContractTermsBuergschaft(e.target.value)}
+                  placeholder="Rechtstext für die Bürgschaftserklärung..."
+                />
+              </div>
+
+              <div className="form-group">
+                <label style={{ fontWeight: 600, display: 'block', marginBottom: '8px' }}>
+                  3. Mietvertrag: Footer-Hinweis (Ausweiskopie)
+                </label>
+                <textarea
+                  className="form-control"
+                  style={{ minHeight: '60px', fontFamily: 'monospace', fontSize: '13px', lineHeight: '1.5' }}
+                  value={contractTermsFooter}
+                  onChange={(e) => setContractTermsFooter(e.target.value)}
+                  placeholder="Hinweis am Ende des Bürgschaftsdokuments..."
+                />
+              </div>
+
+              <div className="form-group">
+                <label style={{ fontWeight: 600, display: 'block', marginBottom: '8px' }}>
+                  4. Gewerblicher Kaufvertrag (B2B): Allgemeine Bedingungen
+                </label>
+                <textarea
+                  className="form-control"
+                  style={{ minHeight: '100px', fontFamily: 'monospace', fontSize: '13px', lineHeight: '1.5' }}
+                  value={contractTermsKaufvertrag}
+                  onChange={(e) => setContractTermsKaufvertrag(e.target.value)}
+                  placeholder="Standard-Bedingungen für gewerbliche Kaufverträge (B2B)..."
+                />
+              </div>
+
+              <div className="form-group">
+                <label style={{ fontWeight: 600, display: 'block', marginBottom: '8px' }}>
+                  5. Gewerblicher Kaufvertrag (B2B): Bestätigung der Kenntnisnahme / Einverständniserklärung
+                </label>
+                <textarea
+                  className="form-control"
+                  style={{ minHeight: '100px', fontFamily: 'monospace', fontSize: '13px', lineHeight: '1.5' }}
+                  value={contractTermsDeclaration}
+                  onChange={(e) => setContractTermsDeclaration(e.target.value)}
+                  placeholder="Der Käufer [Kunde_Name] bestätigt die Kenntnisnahme für das Gerät [Gerät] (KD: [KD], VTR: [VTR])..."
+                />
+              </div>
+
+              <div className="form-group">
+                <label style={{ fontWeight: 600, display: 'block', marginBottom: '8px' }}>
+                  6. Gewerblicher Kaufvertrag (B2B): Allgemeine Geschäftsbedingungen (AGB)
+                </label>
+                <textarea
+                  className="form-control"
+                  style={{ minHeight: '120px', fontFamily: 'monospace', fontSize: '13px', lineHeight: '1.5' }}
+                  value={contractTermsKaufvertragAgb}
+                  onChange={(e) => setContractTermsKaufvertragAgb(e.target.value)}
+                  placeholder="Ausführliche AGBs für den gewerblichen Kaufvertrag (B2B)..."
+                />
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '12px' }}>
+                <button
+                  className="btn btn-primary"
+                  onClick={handleSaveContracts}
+                  disabled={savingContracts}
+                >
+                  {savingContracts ? 'Speichere...' : 'Vertragsdaten speichern'}
+                </button>
+                {savedContracts && (
+                  <span style={{ color: 'var(--success)', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}>
+                    <Check size={16} /> Erfolgreich gespeichert
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export default Settings;
