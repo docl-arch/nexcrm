@@ -66,6 +66,13 @@ const Settings = () => {
   const [aiUrl, setAiUrl] = useState('');
   const [weatherCity, setWeatherCity] = useState('Berlin');
   const [weatherApiKey, setWeatherApiKey] = useState('');
+  
+  // Meta / Instagram Integration
+  const [metaPageId, setMetaPageId] = useState('');
+  const [metaAccessToken, setMetaAccessToken] = useState('');
+  const [metaVerifyToken, setMetaVerifyToken] = useState('0815_ig_leads');
+  const [syncingMeta, setSyncingMeta] = useState(false);
+  const [syncResult, setSyncResult] = useState('');
 
   // Briefkopf States
   const [briefkopfCompany, setBriefkopfCompany] = useState('NexCRM GmbH');
@@ -121,6 +128,9 @@ const Settings = () => {
       if (data.ai_url !== undefined) setAiUrl(data.ai_url);
       if (data.weather_city !== undefined) setWeatherCity(data.weather_city);
       if (data.weather_api_key !== undefined) setWeatherApiKey(data.weather_api_key);
+      if (data.meta_page_id !== undefined) setMetaPageId(data.meta_page_id);
+      if (data.meta_access_token !== undefined) setMetaAccessToken(data.meta_access_token);
+      if (data.meta_verify_token !== undefined) setMetaVerifyToken(data.meta_verify_token);
       
       if (data.briefkopf_company !== undefined) setBriefkopfCompany(data.briefkopf_company);
       if (data.briefkopf_street !== undefined) setBriefkopfStreet(data.briefkopf_street);
@@ -190,7 +200,10 @@ const Settings = () => {
         saveSetting('nextcloud_url', nextcloudUrl),
         saveSetting('ai_url', aiUrl),
         saveSetting('weather_city', weatherCity),
-        saveSetting('weather_api_key', weatherApiKey)
+        saveSetting('weather_api_key', weatherApiKey),
+        saveSetting('meta_page_id', metaPageId),
+        saveSetting('meta_access_token', metaAccessToken),
+        saveSetting('meta_verify_token', metaVerifyToken)
       ]);
       setSavedIntegrations(true);
       setTimeout(() => setSavedIntegrations(false), 3000);
@@ -226,6 +239,27 @@ const Settings = () => {
       alert('Fehler beim Speichern der Briefkopf-Daten.');
     } finally {
       setSavingBriefkopf(false);
+    }
+  };
+
+  const handleSyncMetaLeads = async () => {
+    if (!metaPageId || !metaAccessToken) {
+      alert("Bitte zuerst Page ID und Access Token speichern (siehe Integrationen).");
+      return;
+    }
+    setSyncingMeta(true);
+    setSyncResult('Synchronisiere...');
+    try {
+      const res = await axios.post('http://localhost:3001/api/webhooks/instagram/sync', {
+        pageId: metaPageId,
+        accessToken: metaAccessToken
+      });
+      setSyncResult(`Erfolg: ${res.data.count} neue Leads importiert.`);
+    } catch (error: any) {
+      console.error(error);
+      setSyncResult(`Fehler: ${error.response?.data?.error || error.message}`);
+    } finally {
+      setSyncingMeta(false);
     }
   };
 
@@ -819,6 +853,70 @@ const Settings = () => {
                 <span style={{ fontSize: '12px', color: 'var(--text-secondary)', display: 'block', marginTop: '4px' }}>
                   Wird benötigt, um echte Wetterdaten für die gewählte Stadt auf dem Dashboard anzuzeigen. Wenn leer, wird ein simulierter Wetterbericht angezeigt.
                 </span>
+              </div>
+            </div>
+
+            <div style={{ marginTop: '24px', paddingTop: '16px', borderTop: '1px solid var(--border-color)' }}>
+              <h4 style={{ fontSize: '15px', color: 'var(--accent-primary)', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <img src="/icons.svg#instagram" alt="Instagram" style={{ width: 18, height: 18, filter: 'invert(1)' }} onError={(e) => { e.currentTarget.style.display = 'none'; }} /> Meta / Instagram Lead Ads
+              </h4>
+              <p style={{ color: 'var(--text-secondary)', fontSize: '13px', marginBottom: '16px' }}>
+                Verbinden Sie Ihre Facebook/Instagram Seite, um Leads automatisch (via Webhook) oder manuell zu importieren. Die Webhook URL für Facebook lautet: <code>http://ihre-domain/api/webhooks/instagram</code>
+              </p>
+              
+              <div className="form-group">
+                <label>Webhook Verify Token</label>
+                <input 
+                  type="text" 
+                  className="form-control" 
+                  placeholder="Eigenes Token definieren..." 
+                  value={metaVerifyToken}
+                  onChange={e => setMetaVerifyToken(e.target.value)}
+                />
+                <span style={{ fontSize: '12px', color: 'var(--text-secondary)', display: 'block', marginTop: '4px' }}>
+                  Dieses Token muss identisch in der Meta Developer App bei der Webhook-Einrichtung eingetragen werden.
+                </span>
+              </div>
+
+              <div className="form-group" style={{ marginTop: '16px' }}>
+                <label>Facebook / Instagram Page ID</label>
+                <input 
+                  type="text" 
+                  className="form-control" 
+                  placeholder="Ihre Page ID..." 
+                  value={metaPageId}
+                  onChange={e => setMetaPageId(e.target.value)}
+                />
+              </div>
+
+              <div className="form-group" style={{ marginTop: '16px' }}>
+                <label>Meta Access Token (System User / Page Token)</label>
+                <input 
+                  type="password" 
+                  className="form-control" 
+                  placeholder="EAAB..." 
+                  value={metaAccessToken}
+                  onChange={e => setMetaAccessToken(e.target.value)}
+                />
+              </div>
+              
+              <div style={{ marginTop: '20px', display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                <button 
+                  type="button"
+                  className="btn btn-secondary" 
+                  onClick={handleSyncMetaLeads}
+                  disabled={syncingMeta || !metaPageId || !metaAccessToken}
+                  style={{ gap: '8px', background: 'rgba(59, 130, 246, 0.1)', color: 'var(--accent-primary)', borderColor: 'rgba(59, 130, 246, 0.2)' }}
+                  title="Ruft verpasste Leads per Graph API nachträglich ab"
+                >
+                  <RefreshCw size={16} className={syncingMeta ? "spin" : ""} />
+                  {syncingMeta ? 'Synchronisiere...' : 'Leads von Instagram abrufen'}
+                </button>
+                {syncResult && (
+                  <span style={{ fontSize: '13px', fontWeight: 500, color: syncResult.startsWith('Erfolg') ? 'var(--success)' : 'var(--danger)' }}>
+                    {syncResult}
+                  </span>
+                )}
               </div>
             </div>
 

@@ -4,17 +4,19 @@ import axios from 'axios';
 
 const router = Router();
 
-const IG_VERIFY_TOKEN = process.env.IG_VERIFY_TOKEN || '0815_ig_leads';
-const IG_PAGE_ACCESS_TOKEN = process.env.IG_PAGE_ACCESS_TOKEN || '';
+// Tokens are now fetched dynamically from settings
 
 // 1. Webhook Verification (GET)
 // Meta (Instagram) calls this when setting up the Webhook in the Developer Portal
-router.get('/instagram', (req, res) => {
+router.get('/instagram', async (req, res) => {
   const mode = req.query['hub.mode'];
   const token = req.query['hub.verify_token'];
   const challenge = req.query['hub.challenge'];
 
   if (mode && token) {
+    const verifyTokenSetting = await prisma.setting.findUnique({ where: { key: 'meta_verify_token' } });
+    const IG_VERIFY_TOKEN = verifyTokenSetting?.value || '0815_ig_leads';
+
     if (mode === 'subscribe' && token === IG_VERIFY_TOKEN) {
       console.log('Instagram Webhook verified successfully!');
       return res.status(200).send(challenge);
@@ -52,6 +54,9 @@ router.post('/instagram', async (req, res) => {
             };
 
             // If Access Token is provided, fetch details from Meta Graph API
+            const accessTokenSetting = await prisma.setting.findUnique({ where: { key: 'meta_access_token' } });
+            const IG_PAGE_ACCESS_TOKEN = accessTokenSetting?.value || '';
+
             if (IG_PAGE_ACCESS_TOKEN) {
               try {
                 const fbResponse = await axios.get(
