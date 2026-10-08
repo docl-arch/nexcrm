@@ -1,17 +1,33 @@
 import { useState, useEffect } from 'react';
 import axios from 'axios';
+
+// Set API base URL if provided via VITE_API_URL or fallback to Render URL
+axios.defaults.baseURL = import.meta.env.VITE_API_URL || 'https://nexcrm-backend-o5ti.onrender.com';
+
+// Global request interceptor to attach JWT token
+axios.interceptors.request.use((config) => {
+  const token = localStorage.getItem('token');
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
 import { BrowserRouter as Router, Routes, Route, NavLink } from 'react-router-dom';
-import { LayoutDashboard, Users, Package, KanbanSquare, Settings as SettingsIcon, Sun, Moon, Truck, UserPlus, ShoppingBag, Clock, Cloud, Sparkles, Calendar, LogOut, Shield, FileText, Database, ChevronDown, ChevronRight, ShoppingCart } from 'lucide-react';
+import { LayoutDashboard, Users, Package, KanbanSquare, Settings as SettingsIcon, Sun, Moon, Truck, UserPlus, ShoppingBag, Clock, Cloud, Sparkles, Calendar, LogOut, Shield, FileText, Database, ChevronDown, ChevronRight, ShoppingCart, Folder, Key, Lock, Server, Receipt, Calculator, FileSpreadsheet, DollarSign } from 'lucide-react';
 import Dashboard from './pages/Dashboard';
 import Customers from './pages/Customers';
 import Products from './pages/Products';
 import KanbanBoard from './pages/KanbanBoard';
 import Settings from './pages/Settings';
+import Expenses from './pages/Expenses';
+import Euer from './pages/Euer';
 import Procurement from './pages/Procurement';
 import Leads from './pages/Leads';
 import Sales from './pages/Sales';
+import Quotes from './pages/Quotes';
 import { CalendarView } from './pages/CalendarView';
 import Contracts from './pages/Contracts';
+import CurrencyConverter from './pages/CurrencyConverter';
 
 function App() {
   const [theme, setTheme] = useState(() => {
@@ -20,7 +36,13 @@ function App() {
 
   const [authUser, setAuthUser] = useState<any | null>(() => {
     const stored = localStorage.getItem('auth_user');
-    return stored ? JSON.parse(stored) : null;
+    if (!stored || stored === 'undefined') return null;
+    try {
+      return JSON.parse(stored);
+    } catch (e) {
+      localStorage.removeItem('auth_user');
+      return null;
+    }
   });
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
@@ -37,6 +59,30 @@ function App() {
     localStorage.setItem('theme', theme);
   }, [theme]);
 
+  // Setup response interceptor to handle 401 Unauthorized
+  useEffect(() => {
+    const interceptor = axios.interceptors.response.use(
+      (response) => response,
+      (error) => {
+        if (error.response && error.response.status === 401) {
+          const url = error.config?.url || '';
+          // Only logout if 401 is from our own API, not external ones
+          if (!url.includes('openweathermap.org') && !url.includes('er-api.com')) {
+            // Token expired or invalid
+            localStorage.removeItem('auth_user');
+            localStorage.removeItem('simulated_user_permissions');
+            localStorage.removeItem('token');
+            setAuthUser(null);
+          }
+        }
+        return Promise.reject(error);
+      }
+    );
+    return () => {
+      axios.interceptors.response.eject(interceptor);
+    };
+  }, []);
+
   const [integrationLinks, setIntegrationLinks] = useState({
     timeTracking: '',
     nextcloud: '',
@@ -46,7 +92,7 @@ function App() {
   useEffect(() => {
     const fetchLinks = async () => {
       try {
-        const { data } = await axios.get('http://localhost:3001/api/settings');
+        const { data } = await axios.get('/api/settings');
         setIntegrationLinks({
           timeTracking: data.time_tracking_url || '',
           nextcloud: data.nextcloud_url || '',
@@ -58,6 +104,34 @@ function App() {
     };
     fetchLinks();
   }, []);
+
+  const [hasActiveCalendarEntry, setHasActiveCalendarEntry] = useState(false);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+
+  useEffect(() => {
+    if (!authUser) return;
+    const fetchCalendarStatus = async () => {
+      try {
+        const { data } = await axios.get('/api/customers');
+        const todayStr = new Date().toISOString().split('T')[0];
+        
+        const hasActive = data.some((c: any) => {
+          if (!c.reminder_date) return false;
+          if (c.assigned_user_id !== authUser.id) return false;
+          const reminderDay = c.reminder_date.split('T')[0];
+          // Check if reminder is today or in the past
+          return reminderDay <= todayStr;
+        });
+        setHasActiveCalendarEntry(hasActive);
+      } catch (e) {
+        console.error('Error fetching calendar status:', e);
+      }
+    };
+    fetchCalendarStatus();
+    // Refresh every minute
+    const interval = setInterval(fetchCalendarStatus, 60000);
+    return () => clearInterval(interval);
+  }, [authUser]);
 
   const toggleTheme = () => {
     setTheme(prev => prev === 'dark' ? 'light' : 'dark');
@@ -76,31 +150,76 @@ function App() {
     });
   };
 
+  const [leadsExpanded, setLeadsExpanded] = useState(() => {
+    return localStorage.getItem('leads_expanded') !== 'false';
+  });
+
+  const toggleLeads = (e: React.MouseEvent) => {
+    e.preventDefault();
+    setLeadsExpanded(prev => {
+      const next = !prev;
+      localStorage.setItem('leads_expanded', String(next));
+      return next;
+    });
+  };
+
+  const [salesExpanded, setSalesExpanded] = useState(() => {
+    return localStorage.getItem('sales_expanded') !== 'false';
+  });
+
+  const toggleSales = (e: React.MouseEvent) => {
+    e.preventDefault();
+    setSalesExpanded(prev => {
+      const next = !prev;
+      localStorage.setItem('sales_expanded', String(next));
+      return next;
+    });
+  };
+
+  const [accountingExpanded, setAccountingExpanded] = useState(() => {
+    return localStorage.getItem('accounting_expanded') !== 'false';
+  });
+
+  const toggleAccounting = (e: React.MouseEvent) => {
+    e.preventDefault();
+    setAccountingExpanded(prev => {
+      const next = !prev;
+      localStorage.setItem('accounting_expanded', String(next));
+      return next;
+    });
+  };
+
   const [allowedTabs, setAllowedTabs] = useState<string[]>([]);
 
   useEffect(() => {
     const handlePermissionsUpdate = () => {
       const perms = localStorage.getItem('simulated_user_permissions');
-      if (perms !== null) {
+      if (perms !== null && perms !== undefined) {
         setAllowedTabs(perms.split(',').map(p => p.trim()));
       } else {
         const userStored = localStorage.getItem('auth_user');
-        if (userStored) {
-          const user = JSON.parse(userStored);
-          let permsList = (user.permissions || '').split(',').map((p: string) => p.trim());
-          if (user.role === 'admin') {
-            permsList = [
-              'dashboard', 'customers', 'leads', 'products', 'kanban',
-              'procurement', 'sales', 'contracts', 'calendar', 'timetracking', 'nextcloud', 'ai', 'settings'
-            ];
+        if (userStored && userStored !== 'undefined') {
+          try {
+            const user = JSON.parse(userStored);
+            if (user && typeof user === 'object') {
+              let permsList = (user.permissions || '').split(',').map((p: string) => p.trim());
+              if (user.role === 'admin') {
+                permsList = [
+                  'dashboard', 'customers', 'leads', 'products', 'kanban',
+                  'procurement', 'sales', 'accounting', 'contracts', 'calendar', 'timetracking', 'nextcloud', 'ai', 'settings'
+                ];
+              }
+              setAllowedTabs(permsList);
+              return;
+            }
+          } catch (e) {
+            console.error('Error parsing auth_user:', e);
           }
-          setAllowedTabs(permsList);
-        } else {
-          setAllowedTabs([
-            'dashboard', 'customers', 'leads', 'products', 'kanban',
-            'procurement', 'sales', 'contracts', 'calendar', 'timetracking', 'nextcloud', 'ai', 'settings'
-          ]);
         }
+        setAllowedTabs([
+          'dashboard', 'customers', 'leads', 'products', 'kanban',
+          'procurement', 'sales', 'accounting', 'contracts', 'calendar', 'timetracking', 'nextcloud', 'ai', 'settings'
+        ]);
       }
     };
     handlePermissionsUpdate();
@@ -113,13 +232,17 @@ function App() {
     setLoginError('');
     setLoginLoading(true);
     try {
-      const { data } = await axios.post('http://localhost:3001/api/users/login', {
+      const { data } = await axios.post('/api/users/login', {
         email: loginEmail,
         password: loginPassword
       });
-      localStorage.setItem('auth_user', JSON.stringify(data));
-      localStorage.setItem('simulated_user_permissions', data.permissions || '');
-      setAuthUser(data);
+      const userToSave = data.user || data;
+      localStorage.setItem('auth_user', JSON.stringify(userToSave));
+      localStorage.setItem('simulated_user_permissions', userToSave.permissions || '');
+      if (data.token) {
+        localStorage.setItem('token', data.token);
+      }
+      setAuthUser(userToSave);
       window.dispatchEvent(new Event('storage'));
     } catch (error: any) {
       console.error('Error logging in', error);
@@ -204,12 +327,6 @@ function App() {
               {loginLoading ? 'Melde an...' : 'Anmelden'}
             </button>
           </form>
-
-          <div style={{ marginTop: '28px', borderTop: '1px solid rgba(255, 255, 255, 0.05)', paddingTop: '20px', textAlign: 'center' }}>
-            <p style={{ fontSize: '11px', color: 'var(--text-secondary)', margin: 0 }}>
-              Standard-Admin-Zugang: <span style={{ color: 'var(--accent-primary)', fontWeight: 500 }}>admin</span> oder <span style={{ color: 'var(--accent-primary)', fontWeight: 500 }}>admin@nexcrm.de</span> / Passwort: <span style={{ color: 'var(--accent-primary)', fontWeight: 500 }}>admin</span>
-            </p>
-          </div>
         </div>
       </div>
     );
@@ -218,8 +335,27 @@ function App() {
   return (
     <Router>
       <div className="app-container">
+        {/* Mobile Topbar */}
+        <div className="mobile-topbar">
+          <div className="sidebar-logo" style={{ marginBottom: 0 }}>
+            <img src="/logo.png" alt="NexCRM Logo" style={{ width: '28px', height: '28px', objectFit: 'contain' }} />
+            NexCRM
+          </div>
+          <button 
+            className="mobile-menu-btn"
+            onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+          >
+            ☰
+          </button>
+        </div>
+
+        <div 
+          className={`mobile-overlay ${isMobileMenuOpen ? 'open' : ''}`} 
+          onClick={() => setIsMobileMenuOpen(false)}
+        ></div>
+
         {/* Sidebar */}
-        <aside className="sidebar">
+        <aside className={`sidebar ${isMobileMenuOpen ? 'open' : ''}`}>
           <div className="sidebar-logo">
             <img src="/logo.png" alt="NexCRM Logo" style={{ width: '28px', height: '28px', objectFit: 'contain' }} />
             NexCRM
@@ -227,24 +363,90 @@ function App() {
           
           <nav style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
             {allowedTabs.includes('dashboard') && (
-              <NavLink to="/" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
+              <NavLink onClick={() => setIsMobileMenuOpen(false)} to="/" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
                 <LayoutDashboard size={20} />
                 Dashboard
               </NavLink>
             )}
             {allowedTabs.includes('customers') && (
-              <NavLink to="/customers" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
+              <NavLink onClick={() => setIsMobileMenuOpen(false)} to="/customers" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
                 <Users size={20} />
                 Kunden
               </NavLink>
             )}
             {allowedTabs.includes('leads') && (
-              <NavLink to="/leads" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
-                <UserPlus size={20} />
-                Leads
-              </NavLink>
+              <>
+                <NavLink 
+                  to="/leads"
+                  onClick={(e) => {
+                    setIsMobileMenuOpen(false);
+                    setLeadsExpanded(true);
+                  }}
+                  className={({ isActive }) => `nav-item ${isActive && location.pathname === '/leads' && !location.search ? 'active' : ''}`}
+                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                    <UserPlus size={20} />
+                    <span>Leads</span>
+                  </div>
+                  <div onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    toggleLeads(e as any);
+                  }}>
+                    {leadsExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                  </div>
+                </NavLink>
+                
+                {leadsExpanded && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', marginLeft: '4px' }}>
+                    <NavLink 
+                      onClick={() => setIsMobileMenuOpen(false)} to="/leads?status=Neu" 
+                      className={({ isActive }) => `nav-sub-item ${location.pathname === '/leads' && new URLSearchParams(location.search).get('status') === 'Neu' ? 'active' : ''}`}
+                    >
+                      <UserPlus size={16} />
+                      Neu
+                    </NavLink>
+                    <NavLink 
+                      onClick={() => setIsMobileMenuOpen(false)} to="/leads?status=In%20Kontakt" 
+                      className={() => `nav-sub-item ${location.pathname === '/leads' && new URLSearchParams(location.search).get('status') === 'In Kontakt' ? 'active' : ''}`}
+                    >
+                      <UserPlus size={16} />
+                      In Kontakt
+                    </NavLink>
+                    <NavLink 
+                      onClick={() => setIsMobileMenuOpen(false)} to="/leads?status=Angebot%20gesendet" 
+                      className={() => `nav-sub-item ${location.pathname === '/leads' && new URLSearchParams(location.search).get('status') === 'Angebot gesendet' ? 'active' : ''}`}
+                    >
+                      <UserPlus size={16} />
+                      Angebot
+                    </NavLink>
+                    <NavLink 
+                      onClick={() => setIsMobileMenuOpen(false)} to="/leads?status=Verhandlung" 
+                      className={() => `nav-sub-item ${location.pathname === '/leads' && new URLSearchParams(location.search).get('status') === 'Verhandlung' ? 'active' : ''}`}
+                    >
+                      <UserPlus size={16} />
+                      Verhandlung
+                    </NavLink>
+                    <NavLink 
+                      onClick={() => setIsMobileMenuOpen(false)} to="/leads?status=Qualifiziert" 
+                      className={() => `nav-sub-item ${location.pathname === '/leads' && new URLSearchParams(location.search).get('status') === 'Qualifiziert' ? 'active' : ''}`}
+                    >
+                      <UserPlus size={16} />
+                      Qualifiziert
+                    </NavLink>
+                    <NavLink 
+                      onClick={() => setIsMobileMenuOpen(false)} to="/leads?status=Verloren" 
+                      className={() => `nav-sub-item ${location.pathname === '/leads' && new URLSearchParams(location.search).get('status') === 'Verloren' ? 'active' : ''}`}
+                    >
+                      <UserPlus size={16} />
+                      Verloren
+                    </NavLink>
+                  </div>
+                )}
+              </>
             )}
-            {(allowedTabs.includes('products') || allowedTabs.includes('procurement')) && (
+            {(allowedTabs.includes('products') || allowedTabs.includes('procurement') || allowedTabs.includes('converter')) && (
               <>
                 <div 
                   onClick={toggleErp}
@@ -262,7 +464,7 @@ function App() {
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', marginLeft: '4px' }}>
                     {allowedTabs.includes('procurement') && (
                       <NavLink 
-                        to="/procurement" 
+                        onClick={() => setIsMobileMenuOpen(false)} to="/procurement" 
                         className={({ isActive }) => `nav-sub-item ${isActive ? 'active' : ''}`}
                       >
                         <ShoppingCart size={16} />
@@ -271,7 +473,7 @@ function App() {
                     )}
                     {allowedTabs.includes('procurement') && (
                       <NavLink 
-                        to="/logistics" 
+                        onClick={() => setIsMobileMenuOpen(false)} to="/logistics" 
                         className={({ isActive }) => `nav-sub-item ${isActive ? 'active' : ''}`}
                       >
                         <Truck size={16} />
@@ -280,11 +482,20 @@ function App() {
                     )}
                     {allowedTabs.includes('products') && (
                       <NavLink 
-                        to="/products" 
+                        onClick={() => setIsMobileMenuOpen(false)} to="/products" 
                         className={({ isActive }) => `nav-sub-item ${isActive ? 'active' : ''}`}
                       >
                         <Package size={16} />
                         Produkte
+                      </NavLink>
+                    )}
+                    {allowedTabs.includes('converter') && (
+                      <NavLink 
+                        onClick={() => setIsMobileMenuOpen(false)} to="/converter" 
+                        className={({ isActive }) => `nav-sub-item ${isActive ? 'active' : ''}`}
+                      >
+                        <DollarSign size={16} />
+                        Währungsrechner
                       </NavLink>
                     )}
                   </div>
@@ -292,30 +503,121 @@ function App() {
               </>
             )}
             {allowedTabs.includes('kanban') && (
-              <NavLink to="/kanban" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
+              <NavLink onClick={() => setIsMobileMenuOpen(false)} to="/kanban" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
                 <KanbanSquare size={20} />
                 Kanban
               </NavLink>
             )}
-            {allowedTabs.includes('sales') && (
-              <NavLink to="/sales" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
-                <ShoppingBag size={20} />
-                Sales
-              </NavLink>
+            {(allowedTabs.includes('sales') || allowedTabs.includes('contracts')) && (
+              <>
+                <div 
+                  onClick={toggleSales}
+                  className="nav-item"
+                  style={{ cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                    <ShoppingBag size={20} />
+                    <span>Sales</span>
+                  </div>
+                  {salesExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                </div>
+                
+                {salesExpanded && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', marginLeft: '4px' }}>
+                    {allowedTabs.includes('sales') && (
+                      <NavLink 
+                        onClick={() => setIsMobileMenuOpen(false)} to="/sales" 
+                        className={({ isActive }) => `nav-sub-item ${isActive && !location.search ? 'active' : ''}`}
+                      >
+                        <ShoppingBag size={16} />
+                        Verkäufe
+                      </NavLink>
+                    )}
+                    {allowedTabs.includes('sales') && (
+                      <NavLink 
+                        onClick={() => setIsMobileMenuOpen(false)} to="/sales?filter=invoices" 
+                        className={({ isActive }) => `nav-sub-item ${location.pathname === '/sales' && new URLSearchParams(location.search).get('filter') === 'invoices' ? 'active' : ''}`}
+                      >
+                        <FileText size={16} />
+                        Rechnungen
+                      </NavLink>
+                    )}
+                    {allowedTabs.includes('sales') && (
+                      <NavLink 
+                        onClick={() => setIsMobileMenuOpen(false)} to="/sales?filter=delivery" 
+                        className={({ isActive }) => `nav-sub-item ${location.pathname === '/sales' && new URLSearchParams(location.search).get('filter') === 'delivery' ? 'active' : ''}`}
+                      >
+                        <Truck size={16} />
+                        Lieferscheine
+                      </NavLink>
+                    )}
+                    {allowedTabs.includes('sales') && (
+                      <NavLink 
+                        onClick={() => setIsMobileMenuOpen(false)} to="/quotes" 
+                        className={({ isActive }) => `nav-sub-item ${isActive ? 'active' : ''}`}
+                      >
+                        <FileSpreadsheet size={16} />
+                        Angebote
+                      </NavLink>
+                    )}
+                    {allowedTabs.includes('contracts') && (
+                      <NavLink 
+                        onClick={() => setIsMobileMenuOpen(false)} to="/contracts" 
+                        className={({ isActive }) => `nav-sub-item ${isActive ? 'active' : ''}`}
+                      >
+                        <FileText size={16} />
+                        Verträge
+                      </NavLink>
+                    )}
+                  </div>
+                )}
+              </>
             )}
-            {allowedTabs.includes('contracts') && (
-              <NavLink 
-                to="/contracts" 
-                className={({ isActive }) => `${allowedTabs.includes('sales') ? 'nav-sub-item' : 'nav-item'} ${isActive ? 'active' : ''}`}
-              >
-                <FileText size={allowedTabs.includes('sales') ? 16 : 20} />
-                Verträge
-              </NavLink>
+            
+            {allowedTabs.includes('accounting') && (
+              <>
+                <div 
+                  onClick={toggleAccounting}
+                  className="nav-item"
+                  style={{ cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                    <Calculator size={20} />
+                    <span>Buchhaltung</span>
+                  </div>
+                  {accountingExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                </div>
+                
+                {accountingExpanded && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', marginLeft: '4px' }}>
+                    <NavLink 
+                      onClick={() => setIsMobileMenuOpen(false)} to="/expenses" 
+                      className={({ isActive }) => `nav-sub-item ${isActive ? 'active' : ''}`}
+                    >
+                      <Receipt size={16} />
+                      Belegerfassung
+                    </NavLink>
+                    <NavLink 
+                      onClick={() => setIsMobileMenuOpen(false)} to="/euer" 
+                      className={({ isActive }) => `nav-sub-item ${isActive ? 'active' : ''}`}
+                    >
+                      <FileSpreadsheet size={16} />
+                      EÜR
+                    </NavLink>
+                  </div>
+                )}
+              </>
             )}
+
             {allowedTabs.includes('calendar') && (
-              <NavLink to="/calendar" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
-                <Calendar size={20} />
-                Kalender
+              <NavLink onClick={() => setIsMobileMenuOpen(false)} to="/calendar" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                  <Calendar size={20} />
+                  <span>Kalender</span>
+                </div>
+                {hasActiveCalendarEntry && (
+                  <div style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: 'var(--danger)', marginLeft: 'auto', boxShadow: '0 0 8px var(--danger)' }} />
+                )}
               </NavLink>
             )}
             {allowedTabs.includes('timetracking') && (
@@ -383,11 +685,15 @@ function App() {
               {theme === 'dark' ? 'Helles Design' : 'Dunkles Design'}
             </button>
             {allowedTabs.includes('settings') && (
-              <NavLink to="/settings" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
+              <NavLink onClick={() => setIsMobileMenuOpen(false)} to="/settings" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
                 <SettingsIcon size={20} />
                 Einstellungen
               </NavLink>
             )}
+
+            <div style={{ flex: 1 }}></div>
+
+            {/* Logout Button */}
             <button 
               className="nav-item" 
               onClick={() => {
@@ -395,6 +701,7 @@ function App() {
                 localStorage.removeItem('simulated_user_id');
                 localStorage.removeItem('simulated_user_permissions');
                 setAuthUser(null);
+                setIsMobileMenuOpen(false);
                 window.dispatchEvent(new Event('storage'));
                 window.location.href = '/';
               }} 
@@ -417,8 +724,12 @@ function App() {
             <Route path="/procurement" element={allowedTabs.includes('procurement') ? <Procurement /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
             <Route path="/logistics" element={allowedTabs.includes('procurement') ? <Procurement /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
             <Route path="/sales" element={allowedTabs.includes('sales') ? <Sales /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
+            <Route path="/quotes" element={allowedTabs.includes('sales') ? <Quotes /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
+            <Route path="/expenses" element={allowedTabs.includes('accounting') ? <Expenses /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
+            <Route path="/euer" element={allowedTabs.includes('accounting') ? <Euer /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
             <Route path="/contracts" element={allowedTabs.includes('contracts') ? <Contracts /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
             <Route path="/calendar" element={allowedTabs.includes('calendar') ? <CalendarView /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
+            <Route path="/converter" element={allowedTabs.includes('converter') ? <CurrencyConverter /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
             <Route path="/settings" element={allowedTabs.includes('settings') ? <Settings /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
           </Routes>
         </main>
