@@ -53,7 +53,7 @@ const Settings = () => {
   
   // GDPR State
   const [gdprStrict, setGdprStrict] = useState(false);
-  const [activeSettingsTab, setActiveSettingsTab] = useState<'general' | 'integrations' | 'letterhead' | 'categories' | 'shipping' | 'users' | 'import' | 'contracts'>('general');
+  const [activeSettingsTab, setActiveSettingsTab] = useState<'general' | 'version' | 'integrations' | 'letterhead' | 'categories' | 'shipping' | 'users' | 'import' | 'contracts' | 'backups'>('version');
   const [contractTermsMietvertrag, setContractTermsMietvertrag] = useState('');
   const [contractTermsBuergschaft, setContractTermsBuergschaft] = useState('');
   const [contractTermsFooter, setContractTermsFooter] = useState('');
@@ -695,14 +695,14 @@ const Settings = () => {
 
   if (!isAuthorized) {
     return (
-      <div className="animate-fade-in" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '60vh', gap: '20px' }}>
+      <div className="animate-fade-in" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '60vh', gap: '24px', padding: '20px 0' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           <h1 style={{ margin: 0 }}>Einstellungen</h1>
           <span className="badge" style={{ background: 'var(--accent-primary)', color: '#fff', fontSize: '13px', fontWeight: 700, padding: '4px 10px', borderRadius: '12px' }}>
             {CURRENT_VERSION}
           </span>
         </div>
-        <div className="glass-panel" style={{ width: '100%', maxWidth: '400px', textAlign: 'center' }}>
+        <div className="glass-panel" style={{ width: '100%', maxWidth: '420px', textAlign: 'center' }}>
           <div style={{ padding: '16px', background: 'rgba(59, 130, 246, 0.1)', borderRadius: '50%', width: 'fit-content', margin: '0 auto 20px auto', color: 'var(--accent-primary)' }}>
             <Lock size={32} />
           </div>
@@ -729,6 +729,44 @@ const Settings = () => {
             </button>
           </form>
         </div>
+
+        {/* Patchlog & Versionshistorie direkt auf der Einstellungsseite einsehbar */}
+        <div style={{ width: '100%', maxWidth: '750px' }}>
+          <div className="card" style={{ padding: '20px', background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.08) 0%, rgba(15, 23, 42, 0.5) 100%)', border: '1px solid rgba(59, 130, 246, 0.25)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '10px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <Tag size={20} color="var(--accent-primary)" />
+                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700 }}>NexCRM Versionshistorie &amp; Patchlog</h3>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span className="badge" style={{ background: 'var(--accent-primary)', color: '#fff', fontSize: '12px', fontWeight: 700, padding: '4px 10px', borderRadius: '12px' }}>
+                  Aktuell: {CURRENT_VERSION}
+                </span>
+                <span style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
+                  Stand: {RELEASE_DATE}
+                </span>
+              </div>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '360px', overflowY: 'auto', paddingRight: '6px' }}>
+              {VERSION_HISTORY.map((rel, idx) => (
+                <div key={idx} style={{ background: 'rgba(255, 255, 255, 0.03)', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '14px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px', flexWrap: 'wrap', gap: '6px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <span style={{ fontWeight: 700, color: 'var(--accent-primary)', fontSize: '13px' }}>{rel.version}</span>
+                      <span style={{ fontSize: '12px', color: 'var(--text-primary)', fontWeight: 600 }}>— {rel.notes}</span>
+                    </div>
+                    <span style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>{rel.date}</span>
+                  </div>
+                  <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '12px', color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+                    {rel.changes.map((c, cIdx) => (
+                      <li key={cIdx}>{c}</li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
       </div>
     );
   }
@@ -752,6 +790,17 @@ const Settings = () => {
 
       {/* Tabs navigation */}
       <div style={{ display: 'flex', gap: '12px', borderBottom: '1px solid var(--border-color)', paddingBottom: '12px', marginBottom: '8px', flexWrap: 'wrap' }}>
+        <button 
+          onClick={() => setActiveSettingsTab('version')}
+          style={{
+            background: 'none', border: 'none', padding: '8px 16px', cursor: 'pointer',
+            fontWeight: 600, color: activeSettingsTab === 'version' ? 'var(--accent-primary)' : 'var(--text-secondary)',
+            borderBottom: activeSettingsTab === 'version' ? '2px solid var(--accent-primary)' : 'none',
+            fontSize: '15px', display: 'flex', alignItems: 'center', gap: '8px'
+          }}
+        >
+          <Tag size={18} /> Version &amp; Patchlog ({CURRENT_VERSION})
+        </button>
         <button 
           onClick={() => setActiveSettingsTab('general')}
           style={{
@@ -855,6 +904,61 @@ const Settings = () => {
 
       {/* Tab contents */}
       <div className="animate-fade-in">
+        {activeSettingsTab === 'version' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+            <div className="card" style={{ padding: '24px', background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.08) 0%, rgba(15, 23, 42, 0.4) 100%)', border: '1px solid rgba(59, 130, 246, 0.25)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '16px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                  <div style={{ background: 'rgba(59, 130, 246, 0.15)', padding: '12px', borderRadius: '14px', color: '#60a5fa' }}>
+                    <Tag size={28} />
+                  </div>
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                      <h2 style={{ margin: 0, fontSize: '20px', fontWeight: 700 }}>NexCRM System-Version</h2>
+                      <span className="badge" style={{ background: 'var(--accent-primary)', color: '#fff', fontSize: '13px', fontWeight: 700, padding: '4px 12px', borderRadius: '12px' }}>
+                        {CURRENT_VERSION}
+                      </span>
+                    </div>
+                    <p style={{ margin: 0, fontSize: '13px', color: 'var(--text-secondary)', marginTop: '4px' }}>
+                      Build-ID: <code>{BUILD_NUMBER}</code> · Stand: {RELEASE_DATE}
+                    </p>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'rgba(16, 185, 129, 0.15)', color: 'var(--success)', border: '1px solid rgba(16, 185, 129, 0.3)', padding: '8px 16px', borderRadius: '20px', fontSize: '13px', fontWeight: 600 }}>
+                  <span style={{ height: '8px', width: '8px', borderRadius: '50%', background: 'var(--success)', display: 'inline-block' }}></span>
+                  System auf dem neuesten Stand
+                </div>
+              </div>
+
+              {/* Change Log & Versionshistorie */}
+              <div style={{ marginTop: '20px', borderTop: '1px solid rgba(255, 255, 255, 0.08)', paddingTop: '20px' }}>
+                <h4 style={{ fontSize: '16px', fontWeight: 600, marginBottom: '16px', color: 'var(--text-primary)' }}>
+                  Versionshistorie &amp; Detaillierte Release Notes
+                </h4>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                  {VERSION_HISTORY.map((rel, idx) => (
+                    <div key={idx} style={{ background: 'rgba(255, 255, 255, 0.03)', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '16px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                          <span style={{ fontWeight: 700, color: 'var(--accent-primary)', fontSize: '15px' }}>{rel.version}</span>
+                          <span style={{ fontSize: '14px', color: 'var(--text-primary)', fontWeight: 600 }}>— {rel.notes}</span>
+                        </div>
+                        <span style={{ fontSize: '12px', color: 'var(--text-secondary)', background: 'rgba(255,255,255,0.06)', padding: '2px 8px', borderRadius: '6px' }}>{rel.date}</span>
+                      </div>
+                      <ul style={{ margin: 0, paddingLeft: '22px', fontSize: '13px', color: 'var(--text-secondary)', lineHeight: 1.65 }}>
+                        {rel.changes.map((c, cIdx) => (
+                          <li key={cIdx}>{c}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
         {activeSettingsTab === 'general' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
             
