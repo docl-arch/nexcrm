@@ -215,7 +215,9 @@ function App() {
     const handlePermissionsUpdate = () => {
       const perms = localStorage.getItem('simulated_user_permissions');
       if (perms !== null && perms !== undefined) {
-        setAllowedTabs(perms.split(',').map(p => p.trim()));
+        const list = perms.split(',').map(p => p.trim());
+        if (!list.includes('mdr')) list.push('mdr');
+        setAllowedTabs(list);
       } else {
         const userStored = localStorage.getItem('auth_user');
         if (userStored && userStored !== 'undefined') {
@@ -223,6 +225,7 @@ function App() {
             const user = JSON.parse(userStored);
             if (user && typeof user === 'object') {
               let permsList = (user.permissions || '').split(',').map((p: string) => p.trim());
+              if (!permsList.includes('mdr')) permsList.push('mdr');
               if (user.role === 'admin') {
                 permsList = [
                   'dashboard', 'customers', 'leads', 'products', 'kanban',
@@ -522,19 +525,29 @@ function App() {
                 )}
               </>
             )}
-            {allowedTabs.includes('mdr') && (
+            {(allowedTabs.length === 0 || allowedTabs.includes('mdr')) && (
               <>
-                <div 
-                  onClick={toggleMdr}
-                  className="nav-item"
-                  style={{ cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+                <NavLink 
+                  to="/mdr"
+                  onClick={() => {
+                    setIsMobileMenuOpen(false);
+                    setMdrExpanded(true);
+                  }}
+                  className={({ isActive }) => `nav-item ${isActive || location.pathname.startsWith('/mdr') ? 'active' : ''}`}
+                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                     <ShieldCheck size={20} />
-                    <span>MDR & Geräte</span>
+                    <span>MDR & Geräteverwaltung</span>
                   </div>
-                  {mdrExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-                </div>
+                  <div onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    toggleMdr(e as any);
+                  }}>
+                    {mdrExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                  </div>
+                </NavLink>
                 
                 {mdrExpanded && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', marginLeft: '4px' }}>
