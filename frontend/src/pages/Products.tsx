@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import axios from 'axios';
-import { Plus, Search, Tag, X, Upload, ArrowUp, ArrowDown, Trash2 } from 'lucide-react';
+import { Plus, Search, Tag, X, Upload, ArrowUp, ArrowDown, Trash2, ShieldCheck } from 'lucide-react';
 import { useTableSort } from '../hooks/useTableSort';
 
 interface Category {
@@ -21,7 +21,10 @@ interface Product {
   price: number;
   cost: number;
   stock_quantity: number;
-  category?: Category;
+  hs_code?: string | null;
+  description?: string | null;
+  scope_of_delivery?: string | null;
+  category?: Category | null;
   manufacturer?: Manufacturer;
   image_url?: string | null;
 }
@@ -38,12 +41,15 @@ const Products = () => {
   // Form State
   const [name, setName] = useState('');
   const [sku, setSku] = useState('');
+  const [description, setDescription] = useState('');
+  const [scopeOfDelivery, setScopeOfDelivery] = useState('');
   const [price, setPrice] = useState('');
   const [cost, setCost] = useState('');
   const [stockQuantity, setStockQuantity] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [manufacturerId, setManufacturerId] = useState('');
   const [imageUrl, setImageUrl] = useState('');
+  const [hsCode, setHsCode] = useState('');
   const [uploadingImage, setUploadingImage] = useState(false);
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -56,11 +62,11 @@ const Products = () => {
 
     setUploadingImage(true);
     try {
-      const response = await axios.post('http://localhost:3001/api/uploads', formData, {
+      const response = await axios.post('/api/uploads', formData, {
         headers: { 'Content-Type': 'multipart/form-data' }
       });
       const cleanPath = response.data.file_path.startsWith('/') ? response.data.file_path : `/${response.data.file_path}`;
-      const fullPath = `http://localhost:3001${cleanPath}`;
+      const fullPath = `${cleanPath}`;
       setImageUrl(fullPath);
     } catch (error) {
       console.error('Error uploading product image', error);
@@ -78,7 +84,7 @@ const Products = () => {
 
   const fetchProducts = async () => {
     try {
-      const response = await axios.get('http://localhost:3001/api/products');
+      const response = await axios.get('/api/products');
       setProducts(response.data);
     } catch (error) {
       console.error('Error fetching products', error);
@@ -89,7 +95,7 @@ const Products = () => {
 
   const fetchCategories = async () => {
     try {
-      const response = await axios.get('http://localhost:3001/api/categories');
+      const response = await axios.get('/api/categories');
       setCategories(response.data);
     } catch (error) {
       console.error('Error fetching categories', error);
@@ -98,7 +104,7 @@ const Products = () => {
 
   const fetchManufacturers = async () => {
     try {
-      const response = await axios.get('http://localhost:3001/api/manufacturers');
+      const response = await axios.get('/api/manufacturers');
       setManufacturers(response.data);
     } catch (error) {
       console.error('Error fetching manufacturers', error);
@@ -110,12 +116,15 @@ const Products = () => {
       setEditingProduct(product);
       setName(product.name || '');
       setSku(product.sku || '');
+      setDescription(product.description || '');
+      setScopeOfDelivery(product.scope_of_delivery || '');
       setPrice((product.price ?? 0).toString());
       setCost((product.cost ?? 0).toString());
       setStockQuantity((product.stock_quantity ?? 0).toString());
       setCategoryId(product.category?.id || '');
       setManufacturerId(product.manufacturer?.id || '');
       setImageUrl(product.image_url || '');
+      setHsCode(product.hs_code || '');
       setIsModalOpen(true);
     } catch (err: any) {
       console.error('Crash in handleEditClick:', err);
@@ -127,12 +136,15 @@ const Products = () => {
     setEditingProduct(null);
     setName('');
     setSku('');
+    setDescription('');
+    setScopeOfDelivery('');
     setPrice('');
     setCost('');
     setStockQuantity('');
     setCategoryId('');
     setManufacturerId('');
     setImageUrl('');
+    setHsCode('');
     setIsModalOpen(true);
   };
 
@@ -140,12 +152,15 @@ const Products = () => {
     setEditingProduct(null);
     setName('');
     setSku('');
+    setDescription('');
+    setScopeOfDelivery('');
     setPrice('');
     setCost('');
     setStockQuantity('');
     setCategoryId('');
     setManufacturerId('');
     setImageUrl('');
+    setHsCode('');
     setIsModalOpen(false);
   };
 
@@ -155,21 +170,24 @@ const Products = () => {
     const payload = {
       name,
       sku,
+      description: description || null,
+      scope_of_delivery: scopeOfDelivery || null,
       price: parseFloat(price) || 0,
       cost: parseFloat(cost) || 0,
       stock_quantity: parseInt(stockQuantity) || 0,
       category_id: categoryId || "",
       manufacturer_id: manufacturerId || "",
-      image_url: imageUrl || null
+      image_url: imageUrl || null,
+      hs_code: hsCode || null
     };
 
     try {
       if (editingProduct) {
         // PUT request to update
-        await axios.put(`http://localhost:3001/api/products/${editingProduct.id}`, payload);
+        await axios.put(`/api/products/${editingProduct.id}`, payload);
       } else {
         // POST request to create
-        await axios.post('http://localhost:3001/api/products', payload);
+        await axios.post('/api/products', payload);
       }
       
       handleCloseModal();
@@ -183,7 +201,7 @@ const Products = () => {
   const handleDeleteProduct = async (id: string) => {
     if (!confirm('Möchten Sie dieses Produkt wirklich löschen?')) return;
     try {
-      await axios.delete(`http://localhost:3001/api/products/${id}`);
+      await axios.delete(`/api/products/${id}`);
       fetchProducts();
     } catch (error: any) {
       console.error('Error deleting product', error);
@@ -191,9 +209,9 @@ const Products = () => {
     }
   };
 
-  const filteredProducts = products.filter(product => {
+  const filteredProducts = (products || []).filter(product => {
     const query = searchQuery.toLowerCase();
-    return (
+    return !query || (
       (product.name && product.name.toLowerCase().includes(query)) ||
       (product.sku && product.sku.toLowerCase().includes(query)) ||
       (product.category?.name && product.category.name.toLowerCase().includes(query)) ||
@@ -250,17 +268,18 @@ const Products = () => {
                 <th onClick={() => handleSort('price')} style={{ cursor: 'pointer' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>Preis {renderSortIcon('price')}</div>
                 </th>
-                <th onClick={() => handleSort('stock_quantity')} style={{ cursor: 'pointer' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>Lagerbestand {renderSortIcon('stock_quantity')}</div>
+                <th onClick={() => handleSort('stock_quantity')} style={{ cursor: 'pointer', textAlign: 'right' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '4px' }}>Bestand {renderSortIcon('stock_quantity')}</div>
                 </th>
+                <th style={{ textAlign: 'left' }}>HS Code</th>
                 <th>Aktionen</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan={7} style={{ textAlign: 'center' }}>Lade Daten...</td></tr>
+                <tr><td colSpan={8} style={{ textAlign: 'center' }}>Lade Daten...</td></tr>
               ) : sortedData.length === 0 ? (
-                <tr><td colSpan={7} style={{ textAlign: 'center' }}>Keine Produkte gefunden.</td></tr>
+                <tr><td colSpan={8} style={{ textAlign: 'center' }}>Keine Produkte gefunden.</td></tr>
               ) : (
                 sortedData.map(product => (
                   <tr key={product.id}>
@@ -277,14 +296,23 @@ const Products = () => {
                       </span>
                     </td>
                     <td>€{product.price.toFixed(2)}</td>
-                    <td>
+                    <td style={{ textAlign: 'right' }}>
                       <span className={`badge ${product.stock_quantity > 10 ? 'badge-active' : 'badge-warning'}`}>
                         {product.stock_quantity}
                       </span>
                     </td>
+                    <td style={{ color: 'var(--text-secondary)' }}>{product.hs_code || '-'}</td>
                     <td>
                       <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
                         <button className="btn btn-secondary" onClick={() => handleEditClick(product)} style={{ padding: '6px 12px', fontSize: '12px' }}>Bearbeiten</button>
+                        <a 
+                          href="/mdr/devices" 
+                          className="btn btn-secondary" 
+                          style={{ padding: '6px 8px', display: 'inline-flex', alignItems: 'center' }}
+                          title="MDR Geräteakte & Seriennummern"
+                        >
+                          <ShieldCheck size={14} color="var(--accent-primary)" />
+                        </a>
                         <button 
                           style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', opacity: 0.7 }}
                           onClick={() => handleDeleteProduct(product.id)}
@@ -326,6 +354,26 @@ const Products = () => {
               <div className="form-group">
                 <label>SKU (Artikelnummer)</label>
                 <input type="text" className="form-control" value={sku} onChange={e => setSku(e.target.value)} required />
+              </div>
+              <div className="form-group">
+                <label>Textbaustein (wird auf Dokumenten gedruckt)</label>
+                <textarea 
+                  className="form-control" 
+                  value={description} 
+                  onChange={e => setDescription(e.target.value)} 
+                  rows={3} 
+                  placeholder="Zusätzliche Informationen, die auf Angeboten und Rechnungen unter dem Produktnamen erscheinen sollen." 
+                />
+              </div>
+              <div className="form-group">
+                <label>Lieferumfang (wird auf Dokumenten gedruckt)</label>
+                <textarea 
+                  className="form-control" 
+                  value={scopeOfDelivery} 
+                  onChange={e => setScopeOfDelivery(e.target.value)} 
+                  rows={2} 
+                  placeholder="z.B. 1x Hauptgerät, 1x Netzkabel, 1x Bedienungsanleitung" 
+                />
               </div>
               <div className="form-group">
                 <label>Kategorie</label>
@@ -374,6 +422,16 @@ const Products = () => {
                 </div>
               </div>
               <div className="form-group">
+                <label className="form-label">HS Code (Zolltarifnummer)</label>
+                <input
+                  type="text"
+                  className="form-control"
+                  value={hsCode}
+                  onChange={(e) => setHsCode(e.target.value)}
+                  placeholder="z.B. 85437090"
+                />
+              </div>
+              <div className="form-group">
                 <label>Lagerbestand</label>
                 <input type="number" className="form-control" value={stockQuantity} onChange={e => setStockQuantity(e.target.value)} required />
               </div>
@@ -404,6 +462,24 @@ const Products = () => {
                     />
                   </div>
                 )}
+              </div>
+
+              <div style={{ marginTop: '16px', background: 'var(--bg-base)', padding: '12px 16px', borderRadius: '8px', border: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div>
+                  <div style={{ fontSize: '13px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <ShieldCheck size={16} color="var(--accent-primary)" /> MDR & Medizinprodukt
+                  </div>
+                  <div style={{ fontSize: '11px', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                    Seriennummern, Prüfprotokolle und UDI-Akte verwalten
+                  </div>
+                </div>
+                <a 
+                  href="/mdr/devices"
+                  className="btn btn-secondary"
+                  style={{ padding: '6px 12px', fontSize: '12px', textDecoration: 'none' }}
+                >
+                  MDR Akte öffnen
+                </a>
               </div>
               
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '24px' }}>

@@ -8,57 +8,73 @@ datasource db {
 }
 
 model User {
-  id            String   @id @default(uuid())
+  id            String     @id @default(uuid())
   name          String
-  email         String   @unique
+  email         String     @unique
   password_hash String
-  role          String   @default("user")
-  userGroup     String?  @default("Keine")
-  permissions   String   @default("dashboard,customers,leads,products,kanban,procurement,sales,calendar,timetracking,nextcloud,ai,settings")
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
-  cards         Card[]
+  role          String     @default("user")
+  userGroup     String?    @default("Keine")
+  permissions   String     @default("dashboard,customers,leads,products,kanban,procurement,sales,accounting,calendar,converter,timetracking,nextcloud,ai,settings")
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+  cards          Card[]
+  customers      Customer[]
+  mdrDocuments   MdrDocument[]
+  mdrInspections MdrInspection[]
+  mdrHistories   MdrHistory[]
 }
 
 model Customer {
-  id             String         @id @default(uuid())
-  type           String         @default("lead")
-  company_name   String?
-  contact_person String
-  email          String?
-  phone          String?
-  address        String?
+  id              String   @id @default(uuid())
+  type            String   @default("lead")
+  company_name    String?
+  contact_person  String
+  email           String?
+  phone           String?
+  address         String?
   first_name      String?
   last_name       String?
   street          String?
   zip             String?
   city            String?
+  country_code    String?  @default("DE")
   salutation      String?
   customer_number String?
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
+  industry        String?
+  website         String?
+  notes           String?
+  leitweg_id      String? // Leitweg-ID (Bestellreferenz) für E-Rechnungen
+  tax_number      String? // Steuernummer/USt-IdNr
+  is_commercial   Boolean  @default(false)
+  legal_form      String? // Rechtsform (GmbH, UG, AG, etc)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
   // Lead Import Metadata (e.g. from Facebook Ads)
-  fb_lead_id     String?
-  ad_id          String?
-  ad_name        String?
-  adset_id       String?
-  adset_name     String?
-  campaign_id    String?
-  campaign_name  String?
-  form_id        String?
-  form_name      String?
-  is_organic     Boolean?
-  platform       String?
-  lead_status    String?
-  reminder_date  DateTime?
-  contact_date   DateTime?
-  contact_status String?
-  whatsapp_sent  Boolean   @default(false)
-  interactions   Interaction[]
-  salesOrders    SalesOrder[]
-  cards          Card[]
-  contracts      Contract[]
+  fb_lead_id       String?
+  ad_id            String?
+  ad_name          String?
+  adset_id         String?
+  adset_name       String?
+  campaign_id      String?
+  campaign_name    String?
+  form_id          String?
+  form_name        String?
+  is_organic       Boolean?
+  platform         String?
+  lead_status      String?
+  reminder_date    DateTime?
+  contact_date     DateTime?
+  contact_status   String?
+  whatsapp_sent    Boolean       @default(false)
+  interactions     Interaction[]
+  salesOrders      SalesOrder[]
+  cards            Card[]
+  contracts        Contract[]
+  quotes           Quote[]
+  assigned_user_id String?
+  assigned_user    User?           @relation(fields: [assigned_user_id], references: [id])
+  medicalDevices   MedicalDevice[]
 }
 
 model Interaction {
@@ -85,14 +101,18 @@ model Product {
   sku             String              @unique
   name            String
   description     String?
+  scope_of_delivery String?
   price           Float
   cost            Float
   stock_quantity  Int                 @default(0)
   image_url       String?
+  hs_code         String?
   po_items        PurchaseOrderItem[]
   so_items        SalesOrderItem[]
   procurements    Procurement[]
   contracts       Contract[]
+  quote_items     QuoteItem[]
+  mdrModels       MdrModel[]
 }
 
 model Supplier {
@@ -125,23 +145,46 @@ model PurchaseOrderItem {
 }
 
 model SalesOrder {
-  id          String           @id @default(uuid())
-  customer_id String
-  customer    Customer         @relation(fields: [customer_id], references: [id])
-  order_date  DateTime         @default(now())
-  status      String           @default("quote")
-  totalAmount Float            @default(0)
-  items       SalesOrderItem[]
+  id                  String    @id @default(uuid())
+  customer_id         String
+  customer            Customer  @relation(fields: [customer_id], references: [id])
+  order_date          DateTime  @default(now())
+  status              String    @default("quote")
+  totalAmount         Float     @default(0)
+  invoice_number      String?   @unique
+  invoice_date        DateTime?
+  delivery_status     String?   @default("Vorbereitet")
+  tracking_number     String?
+  shipping_carrier    String?
+  payment_date        DateTime?
+  payment_receipt_url String?
+  payment_status      String?   @default("offen")
+  leitweg_id          String? // Leitweg-ID für diese spezifische E-Rechnung
+
+  intro_text                String?
+  payment_terms             String?
+  footer_text               String?
+  delivery_date             DateTime?
+  customer_name_override    String?
+  customer_address_override String?
+  is_gross_prices           Boolean   @default(false)
+
+  items          SalesOrderItem[]
+  medicalDevices MedicalDevice[]
 }
 
 model SalesOrderItem {
-  id             String     @id @default(uuid())
-  sales_order_id String
-  salesOrder     SalesOrder @relation(fields: [sales_order_id], references: [id], onDelete: Cascade)
-  product_id     String
-  product        Product    @relation(fields: [product_id], references: [id])
-  quantity       Int
-  unit_price     Float
+  id               String     @id @default(uuid())
+  sales_order_id   String
+  salesOrder       SalesOrder @relation(fields: [sales_order_id], references: [id], onDelete: Cascade)
+  product_id       String?
+  product          Product?   @relation(fields: [product_id], references: [id])
+  name_override    String?
+  quantity         Int
+  unit_price       Float
+  serial_number    String?
+  warranty_period  String?
+  discount_percent Float?     @default(0)
 }
 
 model Board {
@@ -189,33 +232,39 @@ model Manufacturer {
   email          String?
   phone          String?
   address        String?
-  procurements   Procurement[]
-  products       Product[]
+  procurements    Procurement[]
+  products        Product[]
+  mdrModels       MdrModel[]
+  mdrCertificates MdrCertificate[]
 }
 
 model Procurement {
-  id              String       @id @default(uuid())
-  order_id        String?
-  manufacturer_id String
-  manufacturer    Manufacturer @relation(fields: [manufacturer_id], references: [id], onDelete: Cascade)
-  product_id      String
-  product         Product      @relation(fields: [product_id], references: [id])
-  purchase_price  Float
-  quantity        Int
-  shipping_method String
-  status          String       @default("Bestellt")
-  comment         String?
-  invoice_number  String?
-  shipping_cost   Float?       @default(0)
-  other_cost      Float?       @default(0)
-  bank_fee        Float?       @default(0)
-  pi_file         String?
-  ci_file         String?
-  pl_file         String?
-  payment_file    String?
-  order_date      DateTime     @default(now())
-  arrival_date    DateTime?
-  payment_date    DateTime?
+  id                     String       @id @default(uuid())
+  order_id               String?
+  manufacturer_id        String
+  manufacturer           Manufacturer @relation(fields: [manufacturer_id], references: [id], onDelete: Cascade)
+  product_id             String
+  product                Product      @relation(fields: [product_id], references: [id])
+  purchase_price         Float
+  quantity               Int
+  shipping_method        String
+  status                 String       @default("Bestellt")
+  comment                String?
+  invoice_number         String?
+  shipping_cost          Float?       @default(0)
+  other_cost             Float?       @default(0)
+  bank_fee               Float?       @default(0)
+  pi_file                String?
+  ci_file                String?
+  pl_file                String?
+  payment_file           String?
+  order_date             DateTime     @default(now())
+  arrival_date           DateTime?
+  payment_date           DateTime?
+  spedition              String?
+  tracking_number        String?
+  logistics_invoice_file String?
+  customs_file           String?
 }
 
 model Setting {
@@ -239,36 +288,221 @@ model Contract {
   updatedAt       DateTime  @updatedAt
 
   // Rental Contract Specific Fields
-  contract_type            String    @default("Kaufvertrag")
-  product_id               String?
-  product                  Product?  @relation(fields: [product_id], references: [id], onDelete: SetNull)
-  salutation_kundendaten   String?
-  first_name_kundendaten   String?
-  street_kundendaten       String?
-  zip_kundendaten          String?
-  city_kundendaten         String?
-  serial_number            String?
-  warranty                 String?
-  rental_duration          String?
-  additional_products      String?
-  included_shots           String?
-  company_name_gewerbe     String?
-  dob_gewerbe              String?
-  last_name_gewerbe        String?
-  first_name_gewerbe       String?
-  street_gewerbe           String?
-  zip_ort_gewerbe          String?
-  phone_gewerbe            String?
-  mobile_gewerbe           String?
-  email_gewerbe            String?
-  country_gewerbe          String?
-  monthly_rent             Float?
-  deposit                  Float?
-  guarantor_last_name      String?
-  guarantor_first_name     String?
-  guarantor_dob            String?
-  guarantor_street         String?
-  guarantor_zip_ort        String?
-  guarantor_phone          String?
-  guarantor_email          String?
+  contract_type          String   @default("Kaufvertrag")
+  product_id             String?
+  product                Product? @relation(fields: [product_id], references: [id], onDelete: SetNull)
+  salutation_kundendaten String?
+  first_name_kundendaten String?
+  street_kundendaten     String?
+  zip_kundendaten        String?
+  city_kundendaten       String?
+  serial_number          String?
+  warranty               String?
+  rental_duration        String?
+  additional_products    String?
+  zubehoer_text          String?
+  included_shots         String?
+  company_name_gewerbe   String?
+  dob_gewerbe            String?
+  last_name_gewerbe      String?
+  first_name_gewerbe     String?
+  street_gewerbe         String?
+  zip_ort_gewerbe        String?
+  phone_gewerbe          String?
+  mobile_gewerbe         String?
+  email_gewerbe          String?
+  country_gewerbe        String?
+  monthly_rent           Float?
+  deposit                Float?
+  guarantor_last_name    String?
+  guarantor_first_name   String?
+  guarantor_dob          String?
+  guarantor_street       String?
+  guarantor_zip_ort      String?
+  guarantor_phone        String?
+  guarantor_email        String?
+  installment_duration   Int?
+  down_payment           Float?
+  delivery_days          Int?
+}
+
+model Quote {
+  id           String      @id @default(uuid())
+  quote_number String      @unique
+  customer_id  String
+  customer     Customer    @relation(fields: [customer_id], references: [id], onDelete: Cascade)
+  quote_date   DateTime    @default(now())
+  valid_until  DateTime?
+  status       String      @default("Entwurf")
+  totalAmount  Float       @default(0)
+  tax_rate     Float       @default(19)
+  notes        String?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  items        QuoteItem[]
+}
+
+model QuoteItem {
+  id          String   @id @default(uuid())
+  quote_id    String
+  quote       Quote    @relation(fields: [quote_id], references: [id], onDelete: Cascade)
+  product_id  String?
+  product     Product? @relation(fields: [product_id], references: [id], onDelete: SetNull)
+  description String
+  quantity    Int      @default(1)
+  unit_price  Float    @default(0)
+  total       Float    @default(0)
+  warranty_period String?
+}
+
+model Expense {
+  id           String   @id @default(uuid())
+  date         DateTime @default(now())
+  supplier     String
+  category     String   @default("Sonstiges")
+  amount_net   Float    @default(0)
+  tax_rate     Float    @default(19)
+  amount_gross Float    @default(0)
+  receipt_url  String?
+  notes        String?
+  status       String   @default("bezahlt")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model MdrModel {
+  id                    String           @id @default(uuid())
+  product_id            String?
+  product               Product?         @relation(fields: [product_id], references: [id], onDelete: SetNull)
+  manufacturer_id       String?
+  manufacturer          Manufacturer?    @relation(fields: [manufacturer_id], references: [id], onDelete: SetNull)
+  model_name            String
+  device_type           String           @default("Diodenlaser")
+  risk_class            String           @default("Class_IIa")
+  basic_udi_di          String?
+  gmdn_code             String?
+  emdn_code             String?
+  intended_purpose      String?
+  ce_marking            Boolean          @default(true)
+  notified_body_number  String?          @default("0197")
+  conformity_status     String           @default("Konform")
+  ch_rep_name           String?
+  ch_rep_address        String?
+  ch_rep_email          String?
+  ch_rep_phone          String?
+  swissmedic_reg_number String?
+  swissmedic_status     String?          @default("Nicht gemeldet")
+  prrc_name             String?
+  prrc_contact          String?
+  notes                 String?
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+  devices               MedicalDevice[]
+  documents             MdrDocument[]
+  certificates          MdrCertificate[]
+}
+
+model MedicalDevice {
+  id                   String          @id @default(uuid())
+  device_id            String          @unique
+  mdr_model_id         String
+  mdrModel             MdrModel        @relation(fields: [mdr_model_id], references: [id], onDelete: Cascade)
+  serial_number        String          @unique
+  lot_number           String?
+  udi_di               String?
+  udi_pi               String?
+  manufacturing_date   DateTime?
+  goods_receipt_date   DateTime?
+  last_inspection_date DateTime?
+  next_inspection_date DateTime?
+  release_date         DateTime?
+  release_status       String          @default("in_pruefung")
+  release_note         String?
+  customer_id          String?
+  customer             Customer?       @relation(fields: [customer_id], references: [id], onDelete: SetNull)
+  sales_order_id       String?
+  salesOrder           SalesOrder?     @relation(fields: [sales_order_id], references: [id], onDelete: SetNull)
+  invoice_reference    String?
+  delivery_date        DateTime?
+  delivery_country     String?         @default("DE")
+  status               String          @default("lager")
+  notes                String?
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
+  inspections          MdrInspection[]
+  documents            MdrDocument[]
+  history              MdrHistory[]
+}
+
+model MdrDocument {
+  id                  String         @id @default(uuid())
+  document_number     String         @unique
+  title               String
+  doc_type            String         @default("other")
+  file_path           String
+  file_name           String
+  mime_type           String?
+  file_size           Int?
+  version             String         @default("1.0")
+  uploaded_by_user_id String?
+  uploaded_by         User?          @relation(fields: [uploaded_by_user_id], references: [id], onDelete: SetNull)
+  mdr_model_id        String?
+  mdrModel            MdrModel?      @relation(fields: [mdr_model_id], references: [id], onDelete: Cascade)
+  device_id           String?
+  device              MedicalDevice? @relation(fields: [device_id], references: [id], onDelete: Cascade)
+  notes               String?
+  createdAt           DateTime       @default(now())
+}
+
+model MdrInspection {
+  id                String        @id @default(uuid())
+  inspection_number String        @unique
+  device_id         String
+  device            MedicalDevice @relation(fields: [device_id], references: [id], onDelete: Cascade)
+  inspection_type   String        @default("wareneingang")
+  standard          String?       @default("DIN EN 62353")
+  inspector_id      String?
+  inspector         User?         @relation(fields: [inspector_id], references: [id], onDelete: SetNull)
+  inspector_name    String
+  inspection_date   DateTime      @default(now())
+  status            String        @default("in_progress")
+  overall_result    String        @default("pending")
+  release_status    String        @default("in_pruefung")
+  release_note      String?
+  checklist_data    String?
+  notes             String?
+  report_pdf_path   String?
+  completed_at      DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+}
+
+model MdrCertificate {
+  id                  String        @id @default(uuid())
+  cert_number         String
+  cert_type           String        @default("CE")
+  issuer              String
+  issue_date          DateTime
+  expiry_date         DateTime
+  manufacturer_id     String?
+  manufacturer        Manufacturer? @relation(fields: [manufacturer_id], references: [id], onDelete: SetNull)
+  mdr_model_id        String?
+  mdrModel            MdrModel?     @relation(fields: [mdr_model_id], references: [id], onDelete: Cascade)
+  document_path       String?
+  verification_status String        @default("valid")
+  last_verified_at    DateTime?
+  notes               String?
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+}
+
+model MdrHistory {
+  id        String        @id @default(uuid())
+  device_id String
+  device    MedicalDevice @relation(fields: [device_id], references: [id], onDelete: Cascade)
+  user_id   String?
+  user      User?         @relation(fields: [user_id], references: [id], onDelete: SetNull)
+  action    String
+  details   String
+  createdAt DateTime      @default(now())
 }

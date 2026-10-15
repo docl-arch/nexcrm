@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import axios from 'axios';
-import { Plus, Trash2, FolderPlus, FileSpreadsheet, Lock, Check, Link, Play, RefreshCw, Users, Shield, Key, Building, Upload, Truck, FileText } from 'lucide-react';
+import { Plus, Trash2, FolderPlus, FileSpreadsheet, Lock, Check, Link, Play, RefreshCw, Users, Shield, Key, Building, Upload, Truck, FileText, Tag, Download, Database } from 'lucide-react';
+import { CURRENT_VERSION, RELEASE_DATE, BUILD_NUMBER, VERSION_HISTORY } from '../version';
 
 interface Category {
   id: string;
@@ -46,7 +47,7 @@ const Settings = () => {
   // Permissions State
   const defaultPermissions = [
     'dashboard', 'customers', 'leads', 'products', 'kanban',
-    'procurement', 'sales', 'calendar', 'contracts', 'timetracking', 'nextcloud', 'ai', 'settings'
+    'procurement', 'sales', 'calendar', 'contracts', 'timetracking', 'nextcloud', 'ai', 'settings', 'mdr'
   ];
   const [userPermissions, setUserPermissions] = useState<string[]>(defaultPermissions);
   
@@ -75,24 +76,29 @@ const Settings = () => {
   const [syncResult, setSyncResult] = useState('');
 
   // Briefkopf States
-  const [briefkopfCompany, setBriefkopfCompany] = useState('NexCRM GmbH');
-  const [briefkopfStreet, setBriefkopfStreet] = useState('Technologiepark 12');
-  const [briefkopfCity, setBriefkopfCity] = useState('10115 Berlin');
-  const [briefkopfEmail, setBriefkopfEmail] = useState('info@nexcrm.de');
-  const [briefkopfWebsite, setBriefkopfWebsite] = useState('www.nexcrm.de');
-  const [briefkopfDirector, setBriefkopfDirector] = useState('Dr. Max Mustermann');
-  const [briefkopfRegister, setBriefkopfRegister] = useState('HRB 98765 B, Amtsgericht Berlin');
-  const [briefkopfVatId, setBriefkopfVatId] = useState('DE 123 456 789');
+  const [briefkopfCompany, setBriefkopfCompany] = useState('Doc Laser GmbH');
+  const [briefkopfStreet, setBriefkopfStreet] = useState('Auf dem Sand 34');
+  const [briefkopfCity, setBriefkopfCity] = useState('40721 Hilden');
+  const [briefkopfPhone, setBriefkopfPhone] = useState('02103 / 9165828');
+  const [briefkopfEmail, setBriefkopfEmail] = useState('info@doclaser.de');
+  const [briefkopfWebsite, setBriefkopfWebsite] = useState('www.doclaser.de');
+  const [briefkopfDirector, setBriefkopfDirector] = useState('Geschäftsführung');
+  const [briefkopfRegister, setBriefkopfRegister] = useState('');
+  const [briefkopfVatId, setBriefkopfVatId] = useState('');
   const [briefkopfTaxId, setBriefkopfTaxId] = useState('');
-  const [briefkopfBank, setBriefkopfBank] = useState('Sparkasse Berlin');
-  const [briefkopfIban, setBriefkopfIban] = useState('DE76 1203 0000 1234 5678 90');
-  const [briefkopfBic, setBriefkopfBic] = useState('WELADED1XXX');
+  const [briefkopfBank, setBriefkopfBank] = useState('');
+  const [briefkopfIban, setBriefkopfIban] = useState('');
+  const [briefkopfBic, setBriefkopfBic] = useState('');
   const [briefkopfLogo, setBriefkopfLogo] = useState('');
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [savingIntegrations, setSavingIntegrations] = useState(false);
   const [savedIntegrations, setSavedIntegrations] = useState(false);
   const [savingBriefkopf, setSavingBriefkopf] = useState(false);
   const [savedBriefkopf, setSavedBriefkopf] = useState(false);
+
+  // Invoice Format States
+  const [invoicePrefix, setInvoicePrefix] = useState('RE-');
+  const [invoiceNextNumber, setInvoiceNextNumber] = useState('1000');
 
   // Shipping Methods
   const [shippingMethods, setShippingMethods] = useState<string[]>(['Standard Versand', 'Express Luftfracht', 'Seefracht (LCL)', 'FedEx / DHL Express']);
@@ -106,7 +112,7 @@ const Settings = () => {
 
   const saveSetting = async (key: string, value: string) => {
     try {
-      await axios.post('http://localhost:3001/api/settings', { [key]: value });
+      await axios.post('/api/settings', { [key]: value });
     } catch (error) {
       console.error(`Error saving setting ${key}:`, error);
     }
@@ -114,7 +120,7 @@ const Settings = () => {
 
   const fetchSettings = async () => {
     try {
-      const { data } = await axios.get('http://localhost:3001/api/settings');
+      const { data } = await axios.get('/api/settings');
       if (data.contract_terms_mietvertrag !== undefined) setContractTermsMietvertrag(data.contract_terms_mietvertrag);
       if (data.contract_terms_buergschaft !== undefined) setContractTermsBuergschaft(data.contract_terms_buergschaft);
       if (data.contract_terms_footer !== undefined) setContractTermsFooter(data.contract_terms_footer);
@@ -135,12 +141,13 @@ const Settings = () => {
       if (data.briefkopf_company !== undefined) setBriefkopfCompany(data.briefkopf_company);
       if (data.briefkopf_street !== undefined) setBriefkopfStreet(data.briefkopf_street);
       if (data.briefkopf_city !== undefined) setBriefkopfCity(data.briefkopf_city);
+      if (data.briefkopf_phone !== undefined) setBriefkopfPhone(data.briefkopf_phone);
       if (data.briefkopf_email !== undefined) setBriefkopfEmail(data.briefkopf_email);
       if (data.briefkopf_website !== undefined) setBriefkopfWebsite(data.briefkopf_website);
       if (data.briefkopf_director !== undefined) setBriefkopfDirector(data.briefkopf_director);
       if (data.briefkopf_register !== undefined) setBriefkopfRegister(data.briefkopf_register);
-      if (data.briefkopf_vatid !== undefined) setBriefkopfVatId(data.briefkopf_vatid);
-      if (data.briefkopf_taxid !== undefined) setBriefkopfTaxId(data.briefkopf_taxid);
+      if (data.briefkopf_vatid !== undefined || data.briefkopf_vat_id !== undefined) setBriefkopfVatId(data.briefkopf_vatid || data.briefkopf_vat_id || '');
+      if (data.briefkopf_taxid !== undefined || data.briefkopf_tax_id !== undefined) setBriefkopfTaxId(data.briefkopf_taxid || data.briefkopf_tax_id || '');
       if (data.briefkopf_bank !== undefined) setBriefkopfBank(data.briefkopf_bank);
       if (data.briefkopf_iban !== undefined) setBriefkopfIban(data.briefkopf_iban);
       if (data.briefkopf_bic !== undefined) setBriefkopfBic(data.briefkopf_bic);
@@ -152,6 +159,9 @@ const Settings = () => {
         }
         setBriefkopfLogo(stored);
       }
+      
+      if (data.invoice_prefix !== undefined) setInvoicePrefix(data.invoice_prefix);
+      if (data.invoice_next_number !== undefined) setInvoiceNextNumber(data.invoice_next_number);
       if (data.shipping_methods !== undefined) {
         setShippingMethods(data.shipping_methods.split(',').filter((m: string) => m.trim() !== ''));
       }
@@ -176,11 +186,11 @@ const Settings = () => {
 
     setUploadingLogo(true);
     try {
-      const response = await axios.post('http://localhost:3001/api/uploads', formData, {
+      const response = await axios.post('/api/uploads', formData, {
         headers: { 'Content-Type': 'multipart/form-data' }
       });
       const cleanPath = response.data.file_path.startsWith('/') ? response.data.file_path : `/${response.data.file_path}`;
-      const fullPath = `http://localhost:3001${cleanPath}`;
+      const fullPath = `${cleanPath}`;
       setBriefkopfLogo(fullPath);
       saveSetting('briefkopf_logo', fullPath);
     } catch (error) {
@@ -195,16 +205,16 @@ const Settings = () => {
     setSavingIntegrations(true);
     setSavedIntegrations(false);
     try {
-      await Promise.all([
-        saveSetting('time_tracking_url', timeTrackingUrl),
-        saveSetting('nextcloud_url', nextcloudUrl),
-        saveSetting('ai_url', aiUrl),
-        saveSetting('weather_city', weatherCity),
-        saveSetting('weather_api_key', weatherApiKey),
-        saveSetting('meta_page_id', metaPageId),
-        saveSetting('meta_access_token', metaAccessToken),
-        saveSetting('meta_verify_token', metaVerifyToken)
-      ]);
+      await axios.post('/api/settings', {
+        time_tracking_url: timeTrackingUrl,
+        nextcloud_url: nextcloudUrl,
+        ai_url: aiUrl,
+        weather_city: weatherCity,
+        weather_api_key: weatherApiKey,
+        meta_page_id: metaPageId,
+        meta_access_token: metaAccessToken,
+        meta_verify_token: metaVerifyToken
+      });
       setSavedIntegrations(true);
       setTimeout(() => setSavedIntegrations(false), 3000);
     } catch (error) {
@@ -218,25 +228,29 @@ const Settings = () => {
     setSavingBriefkopf(true);
     setSavedBriefkopf(false);
     try {
-      await Promise.all([
-        saveSetting('briefkopf_company', briefkopfCompany),
-        saveSetting('briefkopf_street', briefkopfStreet),
-        saveSetting('briefkopf_city', briefkopfCity),
-        saveSetting('briefkopf_email', briefkopfEmail),
-        saveSetting('briefkopf_website', briefkopfWebsite),
-        saveSetting('briefkopf_director', briefkopfDirector),
-        saveSetting('briefkopf_register', briefkopfRegister),
-        saveSetting('briefkopf_vatid', briefkopfVatId),
-        saveSetting('briefkopf_taxid', briefkopfTaxId),
-        saveSetting('briefkopf_bank', briefkopfBank),
-        saveSetting('briefkopf_iban', briefkopfIban),
-        saveSetting('briefkopf_bic', briefkopfBic)
-      ]);
+      await axios.post('/api/settings', {
+        briefkopf_company: briefkopfCompany,
+        briefkopf_street: briefkopfStreet,
+        briefkopf_city: briefkopfCity,
+        briefkopf_phone: briefkopfPhone,
+        briefkopf_email: briefkopfEmail,
+        briefkopf_website: briefkopfWebsite,
+        briefkopf_director: briefkopfDirector,
+        briefkopf_register: briefkopfRegister,
+        briefkopf_vatid: briefkopfVatId,
+        briefkopf_vat_id: briefkopfVatId,
+        briefkopf_taxid: briefkopfTaxId,
+        briefkopf_tax_id: briefkopfTaxId,
+        briefkopf_bank: briefkopfBank,
+        briefkopf_iban: briefkopfIban,
+        briefkopf_bic: briefkopfBic,
+        invoice_prefix: invoicePrefix,
+        invoice_next_number: invoiceNextNumber
+      });
       setSavedBriefkopf(true);
       setTimeout(() => setSavedBriefkopf(false), 3000);
     } catch (error) {
-      console.error('Error saving Briefkopf', error);
-      alert('Fehler beim Speichern der Briefkopf-Daten.');
+      console.error('Error saving briefkopf', error);
     } finally {
       setSavingBriefkopf(false);
     }
@@ -250,7 +264,7 @@ const Settings = () => {
     setSyncingMeta(true);
     setSyncResult('Synchronisiere...');
     try {
-      const res = await axios.post('http://localhost:3001/api/webhooks/instagram/sync', {
+      const res = await axios.post('/api/webhooks/instagram/sync', {
         pageId: metaPageId,
         accessToken: metaAccessToken
       });
@@ -334,7 +348,7 @@ const Settings = () => {
 
   const fetchCategories = async () => {
     try {
-      const response = await axios.get('http://localhost:3001/api/categories');
+      const response = await axios.get('/api/categories');
       setCategories(response.data);
       setSelectedCategoryIds([]);
     } catch (error) {
@@ -360,7 +374,7 @@ const Settings = () => {
     if (!newCategoryName.trim()) return;
 
     try {
-      await axios.post('http://localhost:3001/api/categories', {
+      await axios.post('/api/categories', {
         name: newCategoryName
       });
       setNewCategoryName('');
@@ -376,11 +390,110 @@ const Settings = () => {
       return;
     }
     try {
-      await axios.delete(`http://localhost:3001/api/categories/${id}`);
+      await axios.delete(`/api/categories/${id}`);
       fetchCategories();
     } catch (error) {
       console.error('Error deleting category', error);
       alert('Fehler beim Löschen der Kategorie.');
+    }
+  };
+
+  const [isDownloadingBackup, setIsDownloadingBackup] = useState(false);
+
+  const handleDownloadBackup = async () => {
+    try {
+      setIsDownloadingBackup(true);
+      const stored = localStorage.getItem('auth_user');
+      let token = '';
+      if (stored && stored !== 'undefined') {
+        try {
+          const user = JSON.parse(stored);
+          token = user.token || '';
+        } catch {}
+      }
+      if (!token) {
+        token = localStorage.getItem('token') || '';
+      }
+
+      const headers: Record<string, string> = {};
+      if (token) {
+        headers['Authorization'] = `Bearer ${token}`;
+      }
+
+      const downloadUrl = token ? `/api/backup?token=${encodeURIComponent(token)}` : '/api/backup';
+      const response = await fetch(downloadUrl, { headers });
+
+      if (!response.ok) {
+        const errData = await response.json().catch(() => ({}));
+        throw new Error(errData.error || 'Fehler beim Erstellen des Backups');
+      }
+
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `crm-backup-${new Date().toISOString().split('T')[0]}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      a.remove();
+    } catch (err: any) {
+      alert(err.message || 'Fehler beim Herunterladen des Backups');
+    } finally {
+      setIsDownloadingBackup(false);
+    }
+  };
+
+  const [isRestoringBackup, setIsRestoringBackup] = useState(false);
+  const [selectedRestoreFile, setSelectedRestoreFile] = useState<File | null>(null);
+
+  const handleRestoreBackup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedRestoreFile) {
+      alert('Bitte wählen Sie zuerst eine Backup-Datei (.zip oder .db) aus.');
+      return;
+    }
+
+    if (!confirm('ACHTUNG: Das Wiederherstellen des Backups überschreibt Ihre aktuelle Datenbank und hochgeladenen Dokumente! Möchten Sie fortfahren?')) {
+      return;
+    }
+
+    try {
+      setIsRestoringBackup(true);
+      const stored = localStorage.getItem('auth_user');
+      let token = '';
+      if (stored && stored !== 'undefined') {
+        try {
+          const user = JSON.parse(stored);
+          token = user.token || '';
+        } catch {}
+      }
+      if (!token) {
+        token = localStorage.getItem('token') || '';
+      }
+
+      const formData = new FormData();
+      formData.append('file', selectedRestoreFile);
+
+      const response = await fetch('/api/backup/restore', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`
+        },
+        body: formData
+      });
+
+      const resData = await response.json();
+      if (!response.ok) {
+        throw new Error(resData.error || 'Fehler beim Wiederherstellen des Backups.');
+      }
+
+      alert(resData.message || 'Backup erfolgreich wiederhergestellt! Die Seite wird neu geladen.');
+      window.location.reload();
+    } catch (err: any) {
+      alert(err.message || 'Fehler beim Wiederherstellen des Backups.');
+    } finally {
+      setIsRestoringBackup(false);
     }
   };
 
@@ -390,7 +503,7 @@ const Settings = () => {
       return;
     }
     try {
-      await axios.post('http://localhost:3001/api/categories/bulk-delete', {
+      await axios.post('/api/categories/bulk-delete', {
         ids: selectedCategoryIds
       });
       fetchCategories();
@@ -453,7 +566,7 @@ const Settings = () => {
 
         setImportStatus(`Kompiliere ${products.length} Produkte für Import...`);
 
-        const res = await axios.post('http://localhost:3001/api/products/bulk', products);
+        const res = await axios.post('/api/products/bulk', products);
         
         if (res.data.success) {
           setImportStatus(`Erfolgreich! ${res.data.count} von ${products.length} Produkten importiert.`);
@@ -473,7 +586,7 @@ const Settings = () => {
 
   const fetchUsers = async () => {
     try {
-      const response = await axios.get('http://localhost:3001/api/users');
+      const response = await axios.get('/api/users');
       setUsers(response.data);
     } catch (error) {
       console.error('Error fetching users', error);
@@ -498,10 +611,10 @@ const Settings = () => {
       };
 
       if (editingUser) {
-        await axios.put(`http://localhost:3001/api/users/${editingUser.id}`, payload);
+        await axios.put(`/api/users/${editingUser.id}`, payload);
         setEditingUser(null);
       } else {
-        await axios.post('http://localhost:3001/api/users', payload);
+        await axios.post('/api/users', payload);
       }
       setNewUserName('');
       setNewUserEmail('');
@@ -550,12 +663,12 @@ const Settings = () => {
 
     setRenamingGroup(true);
     try {
-      await axios.post('http://localhost:3001/api/users/rename-group', { oldName, newName });
+      await axios.post('/api/users/rename-group', { oldName, newName });
       
       const updated = [...userGroups];
       updated[idx] = newName;
       setUserGroups(updated);
-      await axios.post('http://localhost:3001/api/settings', { user_groups: updated.join(',') });
+      await axios.post('/api/settings', { user_groups: updated.join(',') });
 
       setEditingGroupIdx(null);
       fetchUsers();
@@ -572,7 +685,7 @@ const Settings = () => {
       return;
     }
     try {
-      await axios.delete(`http://localhost:3001/api/users/${id}`);
+      await axios.delete(`/api/users/${id}`);
       fetchUsers();
     } catch (error) {
       console.error('Error deleting user', error);
@@ -582,7 +695,13 @@ const Settings = () => {
 
   if (!isAuthorized) {
     return (
-      <div className="animate-fade-in" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '70vh' }}>
+      <div className="animate-fade-in" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '60vh', gap: '20px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <h1 style={{ margin: 0 }}>Einstellungen</h1>
+          <span className="badge" style={{ background: 'var(--accent-primary)', color: '#fff', fontSize: '13px', fontWeight: 700, padding: '4px 10px', borderRadius: '12px' }}>
+            {CURRENT_VERSION}
+          </span>
+        </div>
         <div className="glass-panel" style={{ width: '100%', maxWidth: '400px', textAlign: 'center' }}>
           <div style={{ padding: '16px', background: 'rgba(59, 130, 246, 0.1)', borderRadius: '50%', width: 'fit-content', margin: '0 auto 20px auto', color: 'var(--accent-primary)' }}>
             <Lock size={32} />
@@ -619,9 +738,14 @@ const Settings = () => {
       
       {/* Page Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-        <h1>Einstellungen</h1>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <h1>Einstellungen</h1>
+          <span className="badge" style={{ background: 'var(--accent-primary)', color: '#fff', fontSize: '13px', fontWeight: 700, padding: '4px 10px', borderRadius: '12px' }}>
+            {CURRENT_VERSION}
+          </span>
+        </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--success)', fontSize: '14px' }}>
-          <Check size={16} /> Bereich entsperrt (0815)
+          <Check size={16} /> Bereich entsperrt
         </div>
       </div>
       <p className="page-subtitle" style={{ marginTop: '-16px' }}>Verwalten Sie Ihre Systemkonfiguration, Stammdaten, Imports und Schnittstellen.</p>
@@ -659,7 +783,7 @@ const Settings = () => {
             fontSize: '15px', display: 'flex', alignItems: 'center', gap: '8px'
           }}
         >
-          <Building size={18} /> Briefkopf
+          <Building size={18} /> Logo, Briefkopf &amp; Fußzeile
         </button>
         <button 
           onClick={() => setActiveSettingsTab('categories')}
@@ -716,16 +840,81 @@ const Settings = () => {
         >
           <FileText size={18} /> Vertragsdaten (Textbausteine)
         </button>
+        <button 
+          onClick={() => setActiveSettingsTab('backups')}
+          style={{
+            background: 'none', border: 'none', padding: '8px 16px', cursor: 'pointer',
+            fontWeight: 600, color: activeSettingsTab === 'backups' ? 'var(--accent-primary)' : 'var(--text-secondary)',
+            borderBottom: activeSettingsTab === 'backups' ? '2px solid var(--accent-primary)' : 'none',
+            fontSize: '15px', display: 'flex', alignItems: 'center', gap: '8px'
+          }}
+        >
+          <Database size={18} /> Backups
+        </button>
       </div>
 
       {/* Tab contents */}
       <div className="animate-fade-in">
         {activeSettingsTab === 'general' && (
-          <div className="glass-panel">
-            <h3 style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '24px' }}>
-              <Shield size={24} color="var(--accent-secondary)" />
-              Richtlinien &amp; DSGVO-Konformität
-            </h3>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+            
+            {/* System & Version Information Card */}
+            <div className="card" style={{ padding: '24px', background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.08) 0%, rgba(15, 23, 42, 0.4) 100%)', border: '1px solid rgba(59, 130, 246, 0.2)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '16px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                  <div style={{ background: 'rgba(59, 130, 246, 0.15)', padding: '10px', borderRadius: '12px', color: '#60a5fa' }}>
+                    <Tag size={24} />
+                  </div>
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 700 }}>NexCRM System-Version</h3>
+                      <span className="badge" style={{ background: 'var(--accent-primary)', color: '#fff', fontSize: '13px', fontWeight: 700, padding: '4px 10px', borderRadius: '12px' }}>
+                        {CURRENT_VERSION}
+                      </span>
+                    </div>
+                    <p style={{ margin: 0, fontSize: '12px', color: 'var(--text-secondary)', marginTop: '4px' }}>
+                      Build-ID: <code>{BUILD_NUMBER}</code> · Stand: {RELEASE_DATE}
+                    </p>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'rgba(16, 185, 129, 0.15)', color: 'var(--success)', border: '1px solid rgba(16, 185, 129, 0.3)', padding: '6px 14px', borderRadius: '20px', fontSize: '13px', fontWeight: 600 }}>
+                  <span style={{ height: '8px', width: '8px', borderRadius: '50%', background: 'var(--success)', display: 'inline-block' }}></span>
+                  System auf dem neuesten Stand
+                </div>
+              </div>
+
+              {/* Change Log & Versionshistorie */}
+              <div style={{ marginTop: '20px', borderTop: '1px solid rgba(255, 255, 255, 0.08)', paddingTop: '16px' }}>
+                <h4 style={{ fontSize: '14px', fontWeight: 600, marginBottom: '12px', color: 'var(--text-primary)' }}>
+                  Versionshistorie &amp; Release Notes
+                </h4>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  {VERSION_HISTORY.map((rel, idx) => (
+                    <div key={idx} style={{ background: 'rgba(255, 255, 255, 0.02)', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '14px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', flexWrap: 'wrap', gap: '8px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <span style={{ fontWeight: 700, color: 'var(--accent-primary)', fontSize: '14px' }}>{rel.version}</span>
+                          <span style={{ fontSize: '13px', color: 'var(--text-primary)', fontWeight: 500 }}>— {rel.notes}</span>
+                        </div>
+                        <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>{rel.date}</span>
+                      </div>
+                      <ul style={{ margin: 0, paddingLeft: '20px', fontSize: '12px', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+                        {rel.changes.map((c, cIdx) => (
+                          <li key={cIdx}>{c}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="glass-panel">
+              <h3 style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '24px' }}>
+                <Shield size={24} color="var(--accent-secondary)" />
+                Richtlinien &amp; DSGVO-Konformität
+              </h3>
             
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '32px', alignItems: 'start' }}>
               {/* Policy Text & System Rules */}
@@ -739,7 +928,7 @@ const Settings = () => {
                     <strong>2. Recht auf Auskunft &amp; Löschung:</strong> Kundendaten können über das CRM-Panel vollständig gelöscht werden (z.B. beim Löschen eines Leads oder Kunden).
                   </p>
                   <p>
-                    <strong>3. Passwortrichtlinie:</strong> Der Einstellungsbereich ist durch ein vordefiniertes Passwort (<code>0815</code>) geschützt, um unbefugten Zugriff auf sensible Kundendaten zu sperren.
+                    <strong>3. Passwortrichtlinie:</strong> Der Einstellungsbereich ist durch ein Passwort geschützt, um unbefugten Zugriff auf sensible Kundendaten zu sperren.
                   </p>
                 </div>
               </div>
@@ -773,7 +962,8 @@ const Settings = () => {
               </div>
             </div>
           </div>
-        )}
+        </div>
+      )}
 
         {activeSettingsTab === 'integrations' && (
           <div className="glass-panel" style={{ maxWidth: '600px' }}>
@@ -964,6 +1154,10 @@ const Settings = () => {
                   <input type="text" className="form-control" value={briefkopfCity} onChange={e => setBriefkopfCity(e.target.value)} />
                 </div>
                 <div className="form-group" style={{ marginTop: '12px' }}>
+                  <label>Telefonnummer</label>
+                  <input type="text" className="form-control" value={briefkopfPhone} onChange={e => setBriefkopfPhone(e.target.value)} />
+                </div>
+                <div className="form-group" style={{ marginTop: '12px' }}>
                   <label>E-Mail-Adresse</label>
                   <input type="email" className="form-control" value={briefkopfEmail} onChange={e => setBriefkopfEmail(e.target.value)} />
                 </div>
@@ -1009,6 +1203,10 @@ const Settings = () => {
                   <input type="text" className="form-control" value={briefkopfDirector} onChange={e => setBriefkopfDirector(e.target.value)} />
                 </div>
                 <div className="form-group" style={{ marginTop: '12px' }}>
+                  <label>Logo (URL oder Base64)</label>
+                  <input type="text" className="form-control" value={briefkopfLogo} onChange={e => setBriefkopfLogo(e.target.value)} />
+                </div>
+                <div className="form-group" style={{ marginTop: '12px' }}>
                   <label>Handelsregister (mit Amtsgericht)</label>
                   <input type="text" className="form-control" value={briefkopfRegister} onChange={e => setBriefkopfRegister(e.target.value)} />
                 </div>
@@ -1036,6 +1234,19 @@ const Settings = () => {
                 <div className="form-group" style={{ marginTop: '12px' }}>
                   <label>BIC</label>
                   <input type="text" className="form-control" value={briefkopfBic} onChange={e => setBriefkopfBic(e.target.value)} />
+                </div>
+              </div>
+
+              {/* Spalte 4: Rechnungsformat */}
+              <div>
+                <h4 style={{ marginBottom: '16px', fontSize: '15px', color: 'var(--accent-secondary)' }}>Rechnungsformat</h4>
+                <div className="form-group">
+                  <label>Präfix (z. B. RE-2026-)</label>
+                  <input type="text" className="form-control" value={invoicePrefix} onChange={e => setInvoicePrefix(e.target.value)} />
+                </div>
+                <div className="form-group" style={{ marginTop: '12px' }}>
+                  <label>Nächste Rechnungsnummer (Zahl)</label>
+                  <input type="number" className="form-control" value={invoiceNextNumber} onChange={e => setInvoiceNextNumber(e.target.value)} />
                 </div>
               </div>
             </div>
@@ -1497,9 +1708,11 @@ const Settings = () => {
                         { key: 'sales', label: 'Sales' },
                         { key: 'contracts', label: 'Verträge' },
                         { key: 'calendar', label: 'Kalender' },
+                        { key: 'converter', label: 'Währungsrechner' },
                         { key: 'timetracking', label: 'Zeiterfassung' },
                         { key: 'nextcloud', label: 'Nextcloud' },
                         { key: 'ai', label: 'KI' },
+                        { key: 'mdr', label: 'MDR & Geräte' },
                         { key: 'settings', label: 'Einstellungen' }
                       ].map(item => (
                         <label key={item.key} style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '13px', margin: 0 }}>
@@ -1817,6 +2030,87 @@ const Settings = () => {
                   </span>
                 )}
               </div>
+            </div>
+          </div>
+        )}
+
+        {activeSettingsTab === 'backups' && (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '24px', alignItems: 'start' }}>
+            {/* Export Panel */}
+            <div className="glass-panel" style={{ width: '100%' }}>
+              <h2 style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '16px', color: 'var(--text-primary)' }}>
+                <Database size={20} /> System-Backup erstellen
+              </h2>
+              <p style={{ color: 'var(--text-secondary)', fontSize: '14px', marginBottom: '24px', lineHeight: '1.5' }}>
+                Laden Sie ein vollständiges Backup Ihres CRM-Systems herunter. Die generierte ZIP-Datei enthält:
+                <br /><br />
+                • Die komplette SQLite-Datenbank (alle Einträge, Kunden, Produkte, Aufträge)<br />
+                • Alle hochgeladenen Dokumente und Bilder (aus dem <code>uploads</code> Ordner)
+              </p>
+              
+              <div style={{ background: 'rgba(59, 130, 246, 0.05)', border: '1px solid rgba(59, 130, 246, 0.2)', borderRadius: '8px', padding: '16px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                  <div style={{ width: '40px', height: '40px', borderRadius: '50%', background: 'rgba(59, 130, 246, 0.1)', display: 'flex', justifyContent: 'center', alignItems: 'center', color: 'var(--accent-primary)' }}>
+                    <Download size={20} />
+                  </div>
+                  <div>
+                    <div style={{ fontWeight: 600, fontSize: '14px', color: 'var(--text-primary)' }}>Gesamt-Backup herunterladen</div>
+                    <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>Erstellt ein Archiv (.zip) aller Daten</div>
+                  </div>
+                </div>
+                
+                <button 
+                  className="btn btn-primary" 
+                  onClick={handleDownloadBackup}
+                  disabled={isDownloadingBackup}
+                  style={{ width: '100%', justifyContent: 'center', padding: '10px' }}
+                >
+                  <Download size={16} style={{ marginRight: '8px' }} />
+                  {isDownloadingBackup ? 'Backup wird erstellt...' : 'Backup jetzt herunterladen'}
+                </button>
+              </div>
+            </div>
+
+            {/* Import Panel */}
+            <div className="glass-panel" style={{ width: '100%' }}>
+              <h2 style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '16px', color: 'var(--text-primary)' }}>
+                <Upload size={20} /> Backup wiederherstellen / importieren
+              </h2>
+              <p style={{ color: 'var(--text-secondary)', fontSize: '14px', marginBottom: '24px', lineHeight: '1.5' }}>
+                Importieren Sie ein zuvor heruntergeladenes Backup (.zip oder .db), um Datenbank und Upload-Dateien einzuspielen.
+                <br /><br />
+                <strong style={{ color: 'var(--warning, #eab308)' }}>Wichtig:</strong> Überschreibt die aktuelle Datenbank &amp; Dokumente.
+              </p>
+
+              <form onSubmit={handleRestoreBackup} style={{ background: 'rgba(234, 179, 8, 0.05)', border: '1px solid rgba(234, 179, 8, 0.2)', borderRadius: '8px', padding: '16px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                  <div style={{ width: '40px', height: '40px', borderRadius: '50%', background: 'rgba(234, 179, 8, 0.1)', display: 'flex', justifyContent: 'center', alignItems: 'center', color: '#eab308' }}>
+                    <Upload size={20} />
+                  </div>
+                  <div>
+                    <div style={{ fontWeight: 600, fontSize: '14px', color: 'var(--text-primary)' }}>Backup-Datei auswählen</div>
+                    <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>Unterstützt .zip und .db Dateien</div>
+                  </div>
+                </div>
+
+                <input 
+                  type="file" 
+                  accept=".zip,.db"
+                  className="form-control"
+                  onChange={e => setSelectedRestoreFile(e.target.files?.[0] || null)}
+                  required
+                />
+
+                <button 
+                  type="submit"
+                  className="btn" 
+                  disabled={isRestoringBackup || !selectedRestoreFile}
+                  style={{ width: '100%', justifyContent: 'center', padding: '10px', backgroundColor: '#eab308', color: '#000', border: 'none', fontWeight: 600, borderRadius: '6px', cursor: (isRestoringBackup || !selectedRestoreFile) ? 'not-allowed' : 'pointer', opacity: (isRestoringBackup || !selectedRestoreFile) ? 0.6 : 1 }}
+                >
+                  <Upload size={16} style={{ marginRight: '8px' }} />
+                  {isRestoringBackup ? 'Wiederherstellung läuft...' : 'Backup jetzt importieren'}
+                </button>
+              </form>
             </div>
           </div>
         )}

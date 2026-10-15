@@ -2,8 +2,22 @@ import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation } from 'react-router-dom';
 import axios from 'axios';
-import { Plus, ShoppingCart, Truck, Clipboard, Tag, Trash2, CheckCircle, ArrowRight, Search, ArrowUp, ArrowDown } from 'lucide-react';
+import { Plus, ShoppingCart, Truck, Clipboard, Tag, Trash2, CheckCircle, ArrowRight, Search, ArrowUp, ArrowDown, ShieldCheck } from 'lucide-react';
 import { useTableSort } from '../hooks/useTableSort';
+
+
+// Mehrere Dateien pro Dokumentfeld: als JSON-Array im bestehenden String-Feld gespeichert
+const parseFiles = (v?: string | null): string[] => {
+  if (!v) return [];
+  const t = v.trim();
+  if (t.startsWith('[')) {
+    try { const a = JSON.parse(t); return Array.isArray(a) ? a.filter(Boolean) : []; } catch { return [t]; }
+  }
+  return [t];
+};
+const serializeFiles = (arr: string[]): string | null =>
+  arr.length === 0 ? null : arr.length === 1 ? arr[0] : JSON.stringify(arr);
+const fileLabel = (path: string) => decodeURIComponent(path.split('/').pop() || path).replace(/^\d{10,}-/, '');
 
 interface Manufacturer {
   id: string;
@@ -46,6 +60,10 @@ interface ProcurementItem {
   shipping_cost?: number;
   other_cost?: number;
   bank_fee?: number;
+  spedition?: string;
+  tracking_number?: string;
+  logistics_invoice_file?: string;
+  customs_file?: string;
 }
 
 const Procurement = () => {
@@ -77,6 +95,7 @@ const Procurement = () => {
   // Multi-product state for new orders
   const [procurementItems, setProcurementItems] = useState<Array<{ product_id: string, name: string, quantity: number, purchase_price: number }>>([]);
   const [availableShippingMethods, setAvailableShippingMethods] = useState<string[]>(['Standard Versand', 'Express Luftfracht', 'Seefracht (LCL)', 'FedEx / DHL Express']);
+  const [availableSpeditionen, setAvailableSpeditionen] = useState<string[]>([]);
   const [shippingMethod, setShippingMethod] = useState('Standard Versand');
   const [procurementStatus, setProcurementStatus] = useState('Bestellt');
   const [comment, setComment] = useState('');
@@ -84,15 +103,19 @@ const Procurement = () => {
   const [arrivalDate, setArrivalDate] = useState('');
   const [paymentDate, setPaymentDate] = useState('');
   const [invoiceNumber, setInvoiceNumber] = useState('');
-  const [shippingCost, setShippingCost] = useState('0');
-  const [otherCost, setOtherCost] = useState('0');
-  const [bankFee, setBankFee] = useState('0');
+  const [shippingCost, setShippingCost] = useState('');
+  const [otherCost, setOtherCost] = useState('');
+  const [bankFee, setBankFee] = useState('');
+  const [spedition, setSpedition] = useState('');
+  const [trackingNumber, setTrackingNumber] = useState('');
 
   // Upload States
   const [piFile, setPiFile] = useState<string | null>(null);
   const [ciFile, setCiFile] = useState<string | null>(null);
   const [plFile, setPlFile] = useState<string | null>(null);
   const [paymentFile, setPaymentFile] = useState<string | null>(null);
+  const [logisticsInvoiceFile, setLogisticsInvoiceFile] = useState<string | null>(null);
+  const [customsFile, setCustomsFile] = useState<string | null>(null);
 
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -100,6 +123,8 @@ const Procurement = () => {
   const [uploadingCi, setUploadingCi] = useState(false);
   const [uploadingPl, setUploadingPl] = useState(false);
   const [uploadingPayment, setUploadingPayment] = useState(false);
+  const [uploadingLogisticsInvoice, setUploadingLogisticsInvoice] = useState(false);
+  const [uploadingCustoms, setUploadingCustoms] = useState(false);
 
   // Supplier Form State
   const [isSupplierModalOpen, setIsSupplierModalOpen] = useState(false);
@@ -123,10 +148,10 @@ const Procurement = () => {
     setLoading(true);
     try {
       const [procRes, manRes, prodRes, setRes] = await Promise.all([
-        axios.get('http://localhost:3001/api/procurements'),
-        axios.get('http://localhost:3001/api/manufacturers'),
-        axios.get('http://localhost:3001/api/products'),
-        axios.get('http://localhost:3001/api/settings')
+        axios.get('/api/procurements'),
+        axios.get('/api/manufacturers'),
+        axios.get('/api/products'),
+        axios.get('/api/settings')
       ]);
       setProcurements(procRes.data);
       setManufacturers(manRes.data);
@@ -137,6 +162,10 @@ const Procurement = () => {
         if (methods.length > 0) {
           setAvailableShippingMethods(methods);
         }
+      }
+      if (typeof setRes.data.speditionen === 'string') {
+        const speds = setRes.data.speditionen.split(',').filter((s: string) => s.trim() !== '');
+        setAvailableSpeditionen(speds);
       }
     } catch (error) {
       console.error('Error fetching procurement data', error);
@@ -192,7 +221,11 @@ const Procurement = () => {
       pi_file: piFile,
       ci_file: ciFile,
       pl_file: plFile,
-      payment_file: paymentFile
+      payment_file: paymentFile,
+      spedition: spedition,
+      tracking_number: trackingNumber,
+      logistics_invoice_file: logisticsInvoiceFile,
+      customs_file: customsFile
     };
 
     if (editingProcurement) {
@@ -205,9 +238,9 @@ const Procurement = () => {
 
     try {
       if (editingProcurement) {
-        await axios.put(`http://localhost:3001/api/procurements/${editingProcurement.id}`, payload);
+        await axios.put(`/api/procurements/${editingProcurement.id}`, payload);
       } else {
-        await axios.post('http://localhost:3001/api/procurements', payload);
+        await axios.post('/api/procurements', payload);
       }
       setIsProcurementModalOpen(false);
       resetProcurementForm();
@@ -252,57 +285,82 @@ const Procurement = () => {
     setProcurementItems(procurementItems.filter((_, i) => i !== index));
   };
 
-  const handleFileUpload = async (file: File, type: 'pi' | 'ci' | 'pl' | 'payment') => {
-    const formData = new FormData();
-    formData.append('file', file);
-    formData.append('entity_type', 'procurement');
+  const fileSetters: Record<string, [React.Dispatch<React.SetStateAction<string | null>>, (b: boolean) => void]> = {
+    pi: [setPiFile, setUploadingPi],
+    ci: [setCiFile, setUploadingCi],
+    pl: [setPlFile, setUploadingPl],
+    payment: [setPaymentFile, setUploadingPayment],
+    logistics_invoice: [setLogisticsInvoiceFile, setUploadingLogisticsInvoice],
+    customs: [setCustomsFile, setUploadingCustoms],
+  };
 
-    if (type === 'pi') setUploadingPi(true);
-    else if (type === 'ci') setUploadingCi(true);
-    else if (type === 'pl') setUploadingPl(true);
-    else if (type === 'payment') setUploadingPayment(true);
-
+  const handleFileUpload = async (files: FileList | null, type: 'pi' | 'ci' | 'pl' | 'payment' | 'logistics_invoice' | 'customs') => {
+    if (!files || files.length === 0) return;
+    const [setFile, setUploading] = fileSetters[type];
+    setUploading(true);
+    const uploaded: string[] = [];
     try {
-      const response = await axios.post('http://localhost:3001/api/uploads', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' }
-      });
-      const filePath = response.data.file_path;
-      if (type === 'pi') setPiFile(filePath);
-      else if (type === 'ci') setCiFile(filePath);
-      else if (type === 'pl') setPlFile(filePath);
-      else if (type === 'payment') setPaymentFile(filePath);
+      for (const file of Array.from(files)) {
+        const formData = new FormData();
+        formData.append('file', file);
+        formData.append('entity_type', 'procurement');
+        const response = await axios.post('/api/uploads', formData, {
+          headers: { 'Content-Type': 'multipart/form-data' }
+        });
+        uploaded.push(response.data.file_path);
+      }
     } catch (error) {
       console.error('Error uploading file', error);
-      alert('Fehler beim Hochladen der Datei.');
+      alert('Fehler beim Hochladen einer oder mehrerer Dateien.');
     } finally {
-      if (type === 'pi') setUploadingPi(false);
-      else if (type === 'ci') setUploadingCi(false);
-      else if (type === 'pl') setUploadingPl(false);
-      else if (type === 'payment') setUploadingPayment(false);
+      if (uploaded.length > 0) {
+        setFile(prev => serializeFiles([...parseFiles(prev), ...uploaded]));
+      }
+      setUploading(false);
     }
   };
 
+  const removeUploadedFile = (type: 'pi' | 'ci' | 'pl' | 'payment' | 'logistics_invoice' | 'customs', path: string) => {
+    const [setFile] = fileSetters[type];
+    setFile(prev => serializeFiles(parseFiles(prev).filter(f => f !== path)));
+  };
+
   const handleEditProcurementClick = (item: ProcurementItem) => {
-    setEditingProcurement(item);
-    setSelectedManufacturerId(item.manufacturer_id);
-    setSelectedProductId(item.product_id);
-    setPurchasePrice(item.purchase_price.toString());
-    setQuantity(item.quantity.toString());
-    setShippingMethod(item.shipping_method);
-    setProcurementStatus(item.status);
-    setComment(item.comment || '');
-    setInvoiceNumber(item.invoice_number || '');
-    setShippingCost(item.shipping_cost?.toString() || '0');
-    setOtherCost(item.other_cost?.toString() || '0');
-    setBankFee(item.bank_fee?.toString() || '0');
-    setOrderDate(new Date(item.order_date).toISOString().split('T')[0]);
-    setArrivalDate(item.arrival_date ? new Date(item.arrival_date).toISOString().split('T')[0] : '');
-    setPaymentDate(item.payment_date ? new Date(item.payment_date).toISOString().split('T')[0] : '');
-    setPiFile(item.pi_file || null);
-    setCiFile(item.ci_file || null);
-    setPlFile(item.pl_file || null);
-    setPaymentFile(item.payment_file || null);
-    setIsProcurementModalOpen(true);
+    try {
+      setEditingProcurement(item);
+      setSelectedManufacturerId(item.manufacturer_id || '');
+      setSelectedProductId(item.product_id || '');
+      setPurchasePrice(item.purchase_price ? item.purchase_price.toString() : '0');
+      setQuantity(item.quantity ? item.quantity.toString() : '1');
+      setShippingMethod(item.shipping_method || '');
+      setProcurementStatus(item.status || 'Bestellt');
+      setComment(item.comment || '');
+      setInvoiceNumber(item.invoice_number || '');
+      setShippingCost(item.shipping_cost?.toString() || '');
+      setOtherCost(item.other_cost?.toString() || '');
+      setBankFee(item.bank_fee?.toString() || '');
+      setSpedition(item.spedition || '');
+      setTrackingNumber(item.tracking_number || '');
+      setLogisticsInvoiceFile(item.logistics_invoice_file || null);
+      setCustomsFile(item.customs_file || null);
+      
+      let oDate = '';
+      if (item.order_date) {
+        oDate = new Date(item.order_date).toISOString().split('T')[0];
+      }
+      setOrderDate(oDate);
+
+      setArrivalDate(item.arrival_date ? new Date(item.arrival_date).toISOString().split('T')[0] : '');
+      setPaymentDate(item.payment_date ? new Date(item.payment_date).toISOString().split('T')[0] : '');
+      setPiFile(item.pi_file || null);
+      setCiFile(item.ci_file || null);
+      setPlFile(item.pl_file || null);
+      setPaymentFile(item.payment_file || null);
+      setIsProcurementModalOpen(true);
+    } catch (e: any) {
+      console.error('Error opening edit modal:', e);
+      alert('Fehler beim Öffnen des Bearbeitungsfensters: ' + e.message);
+    }
   };
 
   // Update Status
@@ -317,7 +375,7 @@ const Procurement = () => {
     }
 
     try {
-      await axios.put(`http://localhost:3001/api/procurements/${id}/status`, {
+      await axios.put(`/api/procurements/${id}/status`, {
         status: newStatus
       });
       fetchData();
@@ -332,7 +390,7 @@ const Procurement = () => {
   const handleDeleteProcurement = async (id: string) => {
     if (!confirm('Möchten Sie diesen Beschaffungseintrag wirklich löschen?')) return;
     try {
-      await axios.delete(`http://localhost:3001/api/procurements/${id}`);
+      await axios.delete(`/api/procurements/${id}`);
       fetchData();
     } catch (error) {
       console.error('Error deleting procurement', error);
@@ -354,9 +412,9 @@ const Procurement = () => {
 
     try {
       if (editingSupplier) {
-        await axios.put(`http://localhost:3001/api/manufacturers/${editingSupplier.id}`, payload);
+        await axios.put(`/api/manufacturers/${editingSupplier.id}`, payload);
       } else {
-        await axios.post('http://localhost:3001/api/manufacturers', payload);
+        await axios.post('/api/manufacturers', payload);
       }
       setIsSupplierModalOpen(false);
       resetSupplierForm();
@@ -380,7 +438,7 @@ const Procurement = () => {
   const handleDeleteSupplier = async (id: string) => {
     if (!confirm('Möchten Sie diesen Lieferanten wirklich löschen? Alle verknüpften Einkäufe werden gelöscht.')) return;
     try {
-      await axios.delete(`http://localhost:3001/api/manufacturers/${id}`);
+      await axios.delete(`/api/manufacturers/${id}`);
       fetchData();
     } catch (error) {
       console.error('Error deleting supplier', error);
@@ -405,9 +463,13 @@ const Procurement = () => {
     setProcurementStatus('Bestellt');
     setComment('');
     setInvoiceNumber('');
-    setShippingCost('0');
-    setOtherCost('0');
-    setBankFee('0');
+    setShippingCost('');
+    setOtherCost('');
+    setBankFee('');
+    setSpedition('');
+    setTrackingNumber('');
+    setLogisticsInvoiceFile(null);
+    setCustomsFile(null);
     setOrderDate(new Date().toISOString().split('T')[0]);
     setArrivalDate('');
     setPaymentDate('');
@@ -582,14 +644,26 @@ const Procurement = () => {
                         €{((item.purchase_price || 0) * item.quantity + (item.shipping_cost || 0) + (item.other_cost || 0) + (item.bank_fee || 0)).toFixed(2)}
                       </td>
                       <td>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}>
-                          <Truck size={14} color="var(--text-secondary)" /> {item.shipping_method}
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}>
+                            <Truck size={14} color="var(--text-secondary)" /> {item.shipping_method}
+                          </div>
+                          {item.spedition && (
+                            <div style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
+                              Spedition: <strong style={{ color: 'var(--text-primary)' }}>{item.spedition}</strong>
+                            </div>
+                          )}
+                          {item.tracking_number && (
+                            <div style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
+                              Sendung: <strong style={{ color: 'var(--text-primary)' }}>{item.tracking_number}</strong>
+                            </div>
+                          )}
                         </div>
                       </td>
                       <td>
                         <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                           <a 
-                            href={item.pi_file ? `http://localhost:3001${item.pi_file}` : '#'} 
+                            href={item.pi_file ? parseFiles(item.pi_file)[0] : '#'} 
                             target={item.pi_file ? "_blank" : "_self"}
                             rel="noreferrer"
                             className="badge" 
@@ -603,11 +677,11 @@ const Procurement = () => {
                             }}
                             title={item.pi_file ? "Proforma Invoice herunterladen" : "Keine PI hochgeladen"}
                           >
-                            PI
+                            PI{parseFiles(item.pi_file).length > 1 ? ` (${parseFiles(item.pi_file).length})` : ''}
                           </a>
                           
                           <a 
-                            href={item.ci_file ? `http://localhost:3001${item.ci_file}` : '#'} 
+                            href={item.ci_file ? parseFiles(item.ci_file)[0] : '#'} 
                             target={item.ci_file ? "_blank" : "_self"}
                             rel="noreferrer"
                             className="badge" 
@@ -621,11 +695,11 @@ const Procurement = () => {
                             }}
                             title={item.ci_file ? "Commercial Invoice herunterladen" : "Keine CI hochgeladen"}
                           >
-                            CI
+                            CI{parseFiles(item.ci_file).length > 1 ? ` (${parseFiles(item.ci_file).length})` : ''}
                           </a>
 
                           <a 
-                            href={item.pl_file ? `http://localhost:3001${item.pl_file}` : '#'} 
+                            href={item.pl_file ? parseFiles(item.pl_file)[0] : '#'} 
                             target={item.pl_file ? "_blank" : "_self"}
                             rel="noreferrer"
                             className="badge" 
@@ -639,11 +713,12 @@ const Procurement = () => {
                             }}
                             title={item.pl_file ? "Packing List herunterladen" : "Keine PL hochgeladen"}
                           >
-                            PL
+                            PL{parseFiles(item.pl_file).length > 1 ? ` (${parseFiles(item.pl_file).length})` : ''}
                           </a>
 
+ 
                           <a 
-                            href={item.payment_file ? `http://localhost:3001${item.payment_file}` : '#'} 
+                            href={item.payment_file ? parseFiles(item.payment_file)[0] : '#'} 
                             target={item.payment_file ? "_blank" : "_self"}
                             rel="noreferrer"
                             className="badge" 
@@ -657,7 +732,43 @@ const Procurement = () => {
                             }}
                             title={item.payment_file ? "Überweisungsbeleg herunterladen" : "Kein Beleg hochgeladen"}
                           >
-                            Beleg
+                            Beleg{parseFiles(item.payment_file).length > 1 ? ` (${parseFiles(item.payment_file).length})` : ''}
+                          </a>
+
+                          <a 
+                            href={item.logistics_invoice_file ? parseFiles(item.logistics_invoice_file)[0] : '#'} 
+                            target={item.logistics_invoice_file ? "_blank" : "_self"}
+                            rel="noreferrer"
+                            className="badge" 
+                            style={{ 
+                              background: item.logistics_invoice_file ? 'rgba(245, 158, 11, 0.15)' : 'transparent', 
+                              color: item.logistics_invoice_file ? 'var(--warning)' : 'var(--text-secondary)', 
+                              border: item.logistics_invoice_file ? 'none' : '1px dashed var(--border-color)',
+                              fontSize: '11px', 
+                              textDecoration: 'none',
+                              opacity: item.logistics_invoice_file ? 1 : 0.4
+                            }}
+                            title={item.logistics_invoice_file ? "Logistikrechnung herunterladen" : "Keine Logistikrechnung hochgeladen"}
+                          >
+                            Logistikrechnung{parseFiles(item.logistics_invoice_file).length > 1 ? ` (${parseFiles(item.logistics_invoice_file).length})` : ''}
+                          </a>
+
+                          <a 
+                            href={item.customs_file ? parseFiles(item.customs_file)[0] : '#'} 
+                            target={item.customs_file ? "_blank" : "_self"}
+                            rel="noreferrer"
+                            className="badge" 
+                            style={{ 
+                              background: item.customs_file ? 'rgba(99, 102, 241, 0.15)' : 'transparent', 
+                              color: item.customs_file ? '#6366f1' : 'var(--text-secondary)', 
+                              border: item.customs_file ? 'none' : '1px dashed var(--border-color)',
+                              fontSize: '11px', 
+                              textDecoration: 'none',
+                              opacity: item.customs_file ? 1 : 0.4
+                            }}
+                            title={item.customs_file ? "Zolldokumente herunterladen" : "Keine Zolldokumente hochgeladen"}
+                          >
+                            Zoll{parseFiles(item.customs_file).length > 1 ? ` (${parseFiles(item.customs_file).length})` : ''}
                           </a>
                         </div>
                       </td>
@@ -765,6 +876,14 @@ const Procurement = () => {
                           >
                             Bearbeiten
                           </button>
+                          <a 
+                            href="/mdr/devices"
+                            className="btn btn-secondary" 
+                            style={{ padding: '6px 10px', fontSize: '12px', display: 'inline-flex', alignItems: 'center', gap: '4px', textDecoration: 'none' }}
+                            title="MDR-Geräte & Zertifikate anzeigen"
+                          >
+                            <ShieldCheck size={14} color="var(--accent-primary)" /> MDR
+                          </a>
                           <button 
                             style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', opacity: 0.7 }}
                             onClick={() => handleDeleteSupplier(sup.id)}
@@ -789,7 +908,7 @@ const Procurement = () => {
           display: 'flex', justifyContent: 'center', alignItems: 'flex-start',
           paddingTop: '80px', paddingBottom: '80px', overflowY: 'auto', zIndex: 100000
         }}>
-          <div className="glass-panel" style={{ width: '100%', maxWidth: '500px', position: 'relative' }}>
+          <div className="glass-panel" style={{ width: '100%', maxWidth: '850px', position: 'relative' }}>
             <h2 style={{ marginBottom: '24px' }}>{editingProcurement ? 'Bestellung bearbeiten' : 'Neue Bestellung erfassen'}</h2>
             
             <form onSubmit={handleAddProcurement}>
@@ -1008,18 +1127,43 @@ const Procurement = () => {
                 </div>
               </div>
 
-              <div className="form-group">
-                <label>Versandmethode</label>
-                <select 
-                  className="form-control" 
-                  value={shippingMethod} 
-                  onChange={e => setShippingMethod(e.target.value)}
-                  required
-                >
-                  {availableShippingMethods.map(method => (
-                    <option key={method} value={method}>{method}</option>
-                  ))}
-                </select>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '16px' }}>
+                <div className="form-group">
+                  <label>Versandmethode</label>
+                  <select 
+                    className="form-control" 
+                    value={shippingMethod} 
+                    onChange={e => setShippingMethod(e.target.value)}
+                    required
+                  >
+                    {availableShippingMethods.map(method => (
+                      <option key={method} value={method}>{method}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label>Spedition</label>
+                  <select 
+                    className="form-control" 
+                    value={spedition} 
+                    onChange={e => setSpedition(e.target.value)}
+                  >
+                    <option value="">-- Spedition wählen --</option>
+                    {availableSpeditionen.map(s => (
+                      <option key={s} value={s}>{s}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label>Sendungsnummer</label>
+                  <input 
+                    type="text" 
+                    className="form-control" 
+                    value={trackingNumber} 
+                    onChange={e => setTrackingNumber(e.target.value)} 
+                    placeholder="Tracking-ID..."
+                  />
+                </div>
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
@@ -1068,73 +1212,143 @@ const Procurement = () => {
               <div style={{ marginTop: '20px', borderTop: '1px solid var(--border-color)', paddingTop: '20px' }}>
                 <h4 style={{ marginBottom: '16px', color: 'var(--text-primary)', fontSize: '14px' }}>Dokumenten-Upload (PDF, Bilder)</h4>
                 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '16px' }}>
                   {/* PI Upload */}
                   <div className="form-group">
                     <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px' }}>
                       PI (Proforma Invoice)
-                      {piFile && <span style={{ color: 'var(--success)', fontSize: '11px' }}>✓ Hochgeladen</span>}
+                      {piFile && <span style={{ color: 'var(--success)', fontSize: '11px' }}>✓ {parseFiles(piFile).length} Datei(en)</span>}
                     </label>
                     <input 
                       type="file" 
                       className="form-control" 
-                      onChange={e => e.target.files?.[0] && handleFileUpload(e.target.files[0], 'pi')} 
+                      multiple
+                      onChange={e => { handleFileUpload(e.target.files, 'pi'); e.target.value = ''; }} 
                       disabled={uploadingPi}
                       style={{ padding: '6px', fontSize: '12px' }}
                     />
                     {uploadingPi && <p style={{ fontSize: '11px', color: 'var(--text-secondary)', marginTop: '4px' }}>Lade hoch...</p>}
-                    {piFile && <a href={`http://localhost:3001${piFile}`} target="_blank" rel="noopener noreferrer" style={{ fontSize: '11px', color: 'var(--accent-primary)', display: 'block', marginTop: '4px' }}>Datei ansehen</a>}
+                    {parseFiles(piFile).map(f => (
+                      <div key={f} style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '4px', fontSize: '11px' }}>
+                        <a href={f} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>📄 {fileLabel(f)}</a>
+                        <button type="button" onClick={() => removeUploadedFile('pi', f)} title="Datei entfernen" style={{ background: 'none', border: 'none', color: 'var(--danger, #ef4444)', cursor: 'pointer', fontSize: '13px', padding: 0 }}>×</button>
+                      </div>
+                    ))}
                   </div>
 
                   {/* CI Upload */}
                   <div className="form-group">
                     <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px' }}>
                       CI (Commercial Invoice)
-                      {ciFile && <span style={{ color: 'var(--success)', fontSize: '11px' }}>✓ Hochgeladen</span>}
+                      {ciFile && <span style={{ color: 'var(--success)', fontSize: '11px' }}>✓ {parseFiles(ciFile).length} Datei(en)</span>}
                     </label>
                     <input 
                       type="file" 
                       className="form-control" 
-                      onChange={e => e.target.files?.[0] && handleFileUpload(e.target.files[0], 'ci')} 
+                      multiple
+                      onChange={e => { handleFileUpload(e.target.files, 'ci'); e.target.value = ''; }} 
                       disabled={uploadingCi}
                       style={{ padding: '6px', fontSize: '12px' }}
                     />
                     {uploadingCi && <p style={{ fontSize: '11px', color: 'var(--text-secondary)', marginTop: '4px' }}>Lade hoch...</p>}
-                    {ciFile && <a href={`http://localhost:3001${ciFile}`} target="_blank" rel="noopener noreferrer" style={{ fontSize: '11px', color: 'var(--accent-primary)', display: 'block', marginTop: '4px' }}>Datei ansehen</a>}
+                    {parseFiles(ciFile).map(f => (
+                      <div key={f} style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '4px', fontSize: '11px' }}>
+                        <a href={f} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>📄 {fileLabel(f)}</a>
+                        <button type="button" onClick={() => removeUploadedFile('ci', f)} title="Datei entfernen" style={{ background: 'none', border: 'none', color: 'var(--danger, #ef4444)', cursor: 'pointer', fontSize: '13px', padding: 0 }}>×</button>
+                      </div>
+                    ))}
                   </div>
 
                   {/* PL Upload */}
                   <div className="form-group">
                     <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px' }}>
                       PL (Packing List)
-                      {plFile && <span style={{ color: 'var(--success)', fontSize: '11px' }}>✓ Hochgeladen</span>}
+                      {plFile && <span style={{ color: 'var(--success)', fontSize: '11px' }}>✓ {parseFiles(plFile).length} Datei(en)</span>}
                     </label>
                     <input 
                       type="file" 
                       className="form-control" 
-                      onChange={e => e.target.files?.[0] && handleFileUpload(e.target.files[0], 'pl')} 
+                      multiple
+                      onChange={e => { handleFileUpload(e.target.files, 'pl'); e.target.value = ''; }} 
                       disabled={uploadingPl}
                       style={{ padding: '6px', fontSize: '12px' }}
                     />
                     {uploadingPl && <p style={{ fontSize: '11px', color: 'var(--text-secondary)', marginTop: '4px' }}>Lade hoch...</p>}
-                    {plFile && <a href={`http://localhost:3001${plFile}`} target="_blank" rel="noopener noreferrer" style={{ fontSize: '11px', color: 'var(--accent-primary)', display: 'block', marginTop: '4px' }}>Datei ansehen</a>}
+                    {parseFiles(plFile).map(f => (
+                      <div key={f} style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '4px', fontSize: '11px' }}>
+                        <a href={f} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>📄 {fileLabel(f)}</a>
+                        <button type="button" onClick={() => removeUploadedFile('pl', f)} title="Datei entfernen" style={{ background: 'none', border: 'none', color: 'var(--danger, #ef4444)', cursor: 'pointer', fontSize: '13px', padding: 0 }}>×</button>
+                      </div>
+                    ))}
                   </div>
 
                   {/* Payment Upload */}
                   <div className="form-group">
                     <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px' }}>
                       Überweisungsbeleg
-                      {paymentFile && <span style={{ color: 'var(--success)', fontSize: '11px' }}>✓ Hochgeladen</span>}
+                      {paymentFile && <span style={{ color: 'var(--success)', fontSize: '11px' }}>✓ {parseFiles(paymentFile).length} Datei(en)</span>}
                     </label>
                     <input 
                       type="file" 
                       className="form-control" 
-                      onChange={e => e.target.files?.[0] && handleFileUpload(e.target.files[0], 'payment')} 
+                      multiple
+                      onChange={e => { handleFileUpload(e.target.files, 'payment'); e.target.value = ''; }} 
                       disabled={uploadingPayment}
                       style={{ padding: '6px', fontSize: '12px' }}
                     />
                     {uploadingPayment && <p style={{ fontSize: '11px', color: 'var(--text-secondary)', marginTop: '4px' }}>Lade hoch...</p>}
-                    {paymentFile && <a href={`http://localhost:3001${paymentFile}`} target="_blank" rel="noopener noreferrer" style={{ fontSize: '11px', color: 'var(--accent-primary)', display: 'block', marginTop: '4px' }}>Datei ansehen</a>}
+                    {parseFiles(paymentFile).map(f => (
+                      <div key={f} style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '4px', fontSize: '11px' }}>
+                        <a href={f} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>📄 {fileLabel(f)}</a>
+                        <button type="button" onClick={() => removeUploadedFile('payment', f)} title="Datei entfernen" style={{ background: 'none', border: 'none', color: 'var(--danger, #ef4444)', cursor: 'pointer', fontSize: '13px', padding: 0 }}>×</button>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Logistics Invoice Upload */}
+                  <div className="form-group">
+                    <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px' }}>
+                      Logistikrechnung
+                      {logisticsInvoiceFile && <span style={{ color: 'var(--success)', fontSize: '11px' }}>✓ {parseFiles(logisticsInvoiceFile).length} Datei(en)</span>}
+                    </label>
+                    <input 
+                      type="file" 
+                      className="form-control" 
+                      multiple
+                      onChange={e => { handleFileUpload(e.target.files, 'logistics_invoice'); e.target.value = ''; }} 
+                      disabled={uploadingLogisticsInvoice}
+                      style={{ padding: '6px', fontSize: '12px' }}
+                    />
+                    {uploadingLogisticsInvoice && <p style={{ fontSize: '11px', color: 'var(--text-secondary)', marginTop: '4px' }}>Lade hoch...</p>}
+                    {parseFiles(logisticsInvoiceFile).map(f => (
+                      <div key={f} style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '4px', fontSize: '11px' }}>
+                        <a href={f} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>📄 {fileLabel(f)}</a>
+                        <button type="button" onClick={() => removeUploadedFile('logistics_invoice', f)} title="Datei entfernen" style={{ background: 'none', border: 'none', color: 'var(--danger, #ef4444)', cursor: 'pointer', fontSize: '13px', padding: 0 }}>×</button>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Customs Docs Upload */}
+                  <div className="form-group">
+                    <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px' }}>
+                      Zolldokumente
+                      {customsFile && <span style={{ color: 'var(--success)', fontSize: '11px' }}>✓ {parseFiles(customsFile).length} Datei(en)</span>}
+                    </label>
+                    <input 
+                      type="file" 
+                      className="form-control" 
+                      multiple
+                      onChange={e => { handleFileUpload(e.target.files, 'customs'); e.target.value = ''; }} 
+                      disabled={uploadingCustoms}
+                      style={{ padding: '6px', fontSize: '12px' }}
+                    />
+                    {uploadingCustoms && <p style={{ fontSize: '11px', color: 'var(--text-secondary)', marginTop: '4px' }}>Lade hoch...</p>}
+                    {parseFiles(customsFile).map(f => (
+                      <div key={f} style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '4px', fontSize: '11px' }}>
+                        <a href={f} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>📄 {fileLabel(f)}</a>
+                        <button type="button" onClick={() => removeUploadedFile('customs', f)} title="Datei entfernen" style={{ background: 'none', border: 'none', color: 'var(--danger, #ef4444)', cursor: 'pointer', fontSize: '13px', padding: 0 }}>×</button>
+                      </div>
+                    ))}
                   </div>
                 </div>
               </div>

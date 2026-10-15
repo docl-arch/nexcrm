@@ -1,19 +1,18 @@
 import { useState, useEffect } from 'react';
 import axios from 'axios';
 
-// Set API base URL if provided via VITE_API_URL or fallback to Render URL
-axios.defaults.baseURL = import.meta.env.VITE_API_URL || 'https://nexcrm-backend-o5ti.onrender.com';
-
-// Global request interceptor to attach JWT token
+// Global request interceptor to attach JWT token only to internal API requests
 axios.interceptors.request.use((config) => {
   const token = localStorage.getItem('token');
-  if (token) {
+  const url = config.url || '';
+  const isInternal = url.startsWith('/') || (typeof window !== 'undefined' && url.startsWith(window.location.origin));
+  if (token && isInternal) {
     config.headers.Authorization = `Bearer ${token}`;
   }
   return config;
 });
 import { BrowserRouter as Router, Routes, Route, NavLink } from 'react-router-dom';
-import { LayoutDashboard, Users, Package, KanbanSquare, Settings as SettingsIcon, Sun, Moon, Truck, UserPlus, ShoppingBag, Clock, Cloud, Sparkles, Calendar, LogOut, Shield, FileText, Database, ChevronDown, ChevronRight, ShoppingCart, Folder, Key, Lock, Server, Receipt, Calculator, FileSpreadsheet, DollarSign } from 'lucide-react';
+import { LayoutDashboard, Users, Package, KanbanSquare, Settings as SettingsIcon, Sun, Moon, Truck, UserPlus, ShoppingBag, Clock, Cloud, Sparkles, Calendar, LogOut, Shield, ShieldCheck, FileText, Database, ChevronDown, ChevronRight, ShoppingCart, Folder, FolderOpen, Key, Lock, Server, Receipt, Calculator, FileSpreadsheet, DollarSign, Award, FileCheck, Globe } from 'lucide-react';
 import Dashboard from './pages/Dashboard';
 import Customers from './pages/Customers';
 import Products from './pages/Products';
@@ -28,6 +27,14 @@ import Quotes from './pages/Quotes';
 import { CalendarView } from './pages/CalendarView';
 import Contracts from './pages/Contracts';
 import CurrencyConverter from './pages/CurrencyConverter';
+import MdrDashboard from './pages/mdr/MdrDashboard';
+import MdrDevices from './pages/mdr/MdrDevices';
+import MdrModels from './pages/mdr/MdrModels';
+import MdrInspections from './pages/mdr/MdrInspections';
+import MdrCertificates from './pages/mdr/MdrCertificates';
+import MdrDocuments from './pages/mdr/MdrDocuments';
+import MdrMaintenance from './pages/mdr/MdrMaintenance';
+import MdrCompliance from './pages/mdr/MdrCompliance';
 
 function App() {
   const [theme, setTheme] = useState(() => {
@@ -189,6 +196,19 @@ function App() {
     });
   };
 
+  const [mdrExpanded, setMdrExpanded] = useState(() => {
+    return localStorage.getItem('mdr_expanded') !== 'false';
+  });
+
+  const toggleMdr = (e: React.MouseEvent) => {
+    e.preventDefault();
+    setMdrExpanded(prev => {
+      const next = !prev;
+      localStorage.setItem('mdr_expanded', String(next));
+      return next;
+    });
+  };
+
   const [allowedTabs, setAllowedTabs] = useState<string[]>([]);
 
   useEffect(() => {
@@ -206,7 +226,7 @@ function App() {
               if (user.role === 'admin') {
                 permsList = [
                   'dashboard', 'customers', 'leads', 'products', 'kanban',
-                  'procurement', 'sales', 'accounting', 'contracts', 'calendar', 'timetracking', 'nextcloud', 'ai', 'settings'
+                  'procurement', 'sales', 'accounting', 'contracts', 'calendar', 'timetracking', 'nextcloud', 'ai', 'settings', 'mdr'
                 ];
               }
               setAllowedTabs(permsList);
@@ -218,7 +238,7 @@ function App() {
         }
         setAllowedTabs([
           'dashboard', 'customers', 'leads', 'products', 'kanban',
-          'procurement', 'sales', 'accounting', 'contracts', 'calendar', 'timetracking', 'nextcloud', 'ai', 'settings'
+          'procurement', 'sales', 'accounting', 'contracts', 'calendar', 'timetracking', 'nextcloud', 'ai', 'settings', 'mdr'
         ]);
       }
     };
@@ -502,6 +522,82 @@ function App() {
                 )}
               </>
             )}
+            {allowedTabs.includes('mdr') && (
+              <>
+                <div 
+                  onClick={toggleMdr}
+                  className="nav-item"
+                  style={{ cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                    <ShieldCheck size={20} />
+                    <span>MDR & Geräte</span>
+                  </div>
+                  {mdrExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                </div>
+                
+                {mdrExpanded && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', marginLeft: '4px' }}>
+                    <NavLink 
+                      onClick={() => setIsMobileMenuOpen(false)} to="/mdr" 
+                      className={({ isActive }) => `nav-sub-item ${isActive && location.pathname === '/mdr' ? 'active' : ''}`}
+                    >
+                      <LayoutDashboard size={16} />
+                      Dashboard
+                    </NavLink>
+                    <NavLink 
+                      onClick={() => setIsMobileMenuOpen(false)} to="/mdr/devices" 
+                      className={({ isActive }) => `nav-sub-item ${isActive ? 'active' : ''}`}
+                    >
+                      <Package size={16} />
+                      Gerätedatenbank
+                    </NavLink>
+                    <NavLink 
+                      onClick={() => setIsMobileMenuOpen(false)} to="/mdr/models" 
+                      className={({ isActive }) => `nav-sub-item ${isActive ? 'active' : ''}`}
+                    >
+                      <FolderOpen size={16} />
+                      Produkt- & Modellakten
+                    </NavLink>
+                    <NavLink 
+                      onClick={() => setIsMobileMenuOpen(false)} to="/mdr/inspections" 
+                      className={({ isActive }) => `nav-sub-item ${isActive ? 'active' : ''}`}
+                    >
+                      <FileCheck size={16} />
+                      Prüfprotokolle
+                    </NavLink>
+                    <NavLink 
+                      onClick={() => setIsMobileMenuOpen(false)} to="/mdr/certificates" 
+                      className={({ isActive }) => `nav-sub-item ${isActive ? 'active' : ''}`}
+                    >
+                      <Award size={16} />
+                      Zertifikate
+                    </NavLink>
+                    <NavLink 
+                      onClick={() => setIsMobileMenuOpen(false)} to="/mdr/documents" 
+                      className={({ isActive }) => `nav-sub-item ${isActive ? 'active' : ''}`}
+                    >
+                      <FileText size={16} />
+                      Dokumentenverwaltung
+                    </NavLink>
+                    <NavLink 
+                      onClick={() => setIsMobileMenuOpen(false)} to="/mdr/maintenance" 
+                      className={({ isActive }) => `nav-sub-item ${isActive ? 'active' : ''}`}
+                    >
+                      <Clock size={16} />
+                      Wartung & Prüftermine
+                    </NavLink>
+                    <NavLink 
+                      onClick={() => setIsMobileMenuOpen(false)} to="/mdr/compliance" 
+                      className={({ isActive }) => `nav-sub-item ${isActive ? 'active' : ''}`}
+                    >
+                      <Globe size={16} />
+                      Compliance-Überwachung
+                    </NavLink>
+                  </div>
+                )}
+              </>
+            )}
             {allowedTabs.includes('kanban') && (
               <NavLink onClick={() => setIsMobileMenuOpen(false)} to="/kanban" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
                 <KanbanSquare size={20} />
@@ -658,25 +754,6 @@ function App() {
                 Nextcloud
               </a>
             )}
-            {allowedTabs.includes('ai') && (
-              <a 
-                href="#" 
-                onClick={(e) => {
-                  e.preventDefault();
-                  const url = integrationLinks.ai;
-                  if (url) {
-                    window.open(url, '_blank', 'noopener,noreferrer');
-                  } else {
-                    alert('Bitte konfigurieren Sie die URL für die KI zuerst unter Einstellungen -> Integrationen.');
-                    window.location.href = '/settings';
-                  }
-                }}
-                className="nav-item"
-              >
-                <Sparkles size={20} />
-                KI
-              </a>
-            )}
           </nav>
 
           <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -730,6 +807,14 @@ function App() {
             <Route path="/contracts" element={allowedTabs.includes('contracts') ? <Contracts /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
             <Route path="/calendar" element={allowedTabs.includes('calendar') ? <CalendarView /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
             <Route path="/converter" element={allowedTabs.includes('converter') ? <CurrencyConverter /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
+            <Route path="/mdr" element={allowedTabs.includes('mdr') ? <MdrDashboard /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
+            <Route path="/mdr/devices" element={allowedTabs.includes('mdr') ? <MdrDevices /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
+            <Route path="/mdr/models" element={allowedTabs.includes('mdr') ? <MdrModels /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
+            <Route path="/mdr/inspections" element={allowedTabs.includes('mdr') ? <MdrInspections /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
+            <Route path="/mdr/certificates" element={allowedTabs.includes('mdr') ? <MdrCertificates /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
+            <Route path="/mdr/documents" element={allowedTabs.includes('mdr') ? <MdrDocuments /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
+            <Route path="/mdr/maintenance" element={allowedTabs.includes('mdr') ? <MdrMaintenance /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
+            <Route path="/mdr/compliance" element={allowedTabs.includes('mdr') ? <MdrCompliance /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
             <Route path="/settings" element={allowedTabs.includes('settings') ? <Settings /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
           </Routes>
         </main>

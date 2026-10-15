@@ -58,11 +58,19 @@ import categoriesRouter from './routes/categories';
 import webhooksRouter from './routes/webhooks';
 import usersRouter from './routes/users';
 import manufacturersRouter from './routes/manufacturers';
+import backupRouter from './routes/backup';
+import { authMiddleware } from './middleware/auth';
 import procurementsRouter from './routes/procurements';
 import salesRouter from './routes/sales';
 import settingsRouter from './routes/settings';
 import interactionsRouter from './routes/interactions';
 import contractsRouter from './routes/contracts';
+import quotesRouter from './routes/quotes';
+import expensesRouter from './routes/expenses';
+import mdrRouter from './routes/mdr';
+
+// Apply Auth Middleware to all API routes
+app.use('/api', authMiddleware);
 
 // Routes
 app.use('/api/customers', customersRouter);
@@ -73,11 +81,15 @@ app.use('/api/categories', categoriesRouter);
 app.use('/api/webhooks', webhooksRouter);
 app.use('/api/users', usersRouter);
 app.use('/api/manufacturers', manufacturersRouter);
+app.use('/api/backup', backupRouter);
 app.use('/api/procurements', procurementsRouter);
 app.use('/api/sales', salesRouter);
+app.use('/api/quotes', quotesRouter);
 app.use('/api/settings', settingsRouter);
 app.use('/api/interactions', interactionsRouter);
 app.use('/api/contracts', contractsRouter);
+app.use('/api/expenses', expensesRouter);
+app.use('/api/mdr', mdrRouter);
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok' });
 });
