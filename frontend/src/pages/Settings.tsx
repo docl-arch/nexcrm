@@ -125,6 +125,7 @@ const Settings = () => {
       await axios.post('/api/settings', { [key]: value });
     } catch (error) {
       console.error(`Error saving setting ${key}:`, error);
+      throw error;
     }
   };
 
@@ -334,21 +335,22 @@ const Settings = () => {
     setSavingContracts(true);
     setSavedContracts(false);
     try {
-      await Promise.all([
-        saveSetting('contract_terms_mietvertrag', contractTermsMietvertrag),
-        saveSetting('contract_terms_buergschaft', contractTermsBuergschaft),
-        saveSetting('contract_terms_footer', contractTermsFooter),
-        saveSetting('contract_terms_kaufvertrag', contractTermsKaufvertrag),
-        saveSetting('contract_terms_declaration', contractTermsDeclaration),
-        saveSetting('contract_terms_kaufvertrag_agb', contractTermsKaufvertragAgb),
-        saveSetting('contract_terms_ratenkauf_eigentum', contractTermsRatenkaufEigentum),
-        saveSetting('contract_terms_ratenkauf_haftung', contractTermsRatenkaufHaftung),
-        saveSetting('contract_terms_ratenkauf_buergschaft', contractTermsRatenkaufBuergschaft),
-        saveSetting('contract_terms_ratenkauf_payment_notice', contractTermsRatenkaufPaymentNotice),
-        saveSetting('contract_terms_ratenkauf_sepa', contractTermsRatenkaufSepa),
-        saveSetting('contract_terms_ratenkauf_declaration', contractTermsRatenkaufDeclaration),
-        saveSetting('contract_terms_ratenkauf_agb', contractTermsRatenkaufAgb)
-      ]);
+      await axios.post('/api/settings', {
+        contract_terms_mietvertrag: contractTermsMietvertrag,
+        contract_terms_buergschaft: contractTermsBuergschaft,
+        contract_terms_footer: contractTermsFooter,
+        contract_terms_kaufvertrag: contractTermsKaufvertrag,
+        contract_terms_declaration: contractTermsDeclaration,
+        contract_terms_kaufvertrag_agb: contractTermsKaufvertragAgb,
+        contract_terms_ratenkauf_eigentum: contractTermsRatenkaufEigentum,
+        contract_terms_ratenkauf_haftung: contractTermsRatenkaufHaftung,
+        contract_terms_ratenkauf_buergschaft: contractTermsRatenkaufBuergschaft,
+        contract_terms_ratenkauf_payment_notice: contractTermsRatenkaufPaymentNotice,
+        contract_terms_ratenkauf_sepa: contractTermsRatenkaufSepa,
+        contract_terms_ratenkauf_declaration: contractTermsRatenkaufDeclaration,
+        contract_terms_ratenkauf_agb: contractTermsRatenkaufAgb
+      });
+      await fetchSettings();
       setSavedContracts(true);
       setTimeout(() => setSavedContracts(false), 3000);
     } catch (error) {
@@ -370,6 +372,12 @@ const Settings = () => {
       fetchUsers();
     }
   }, [isAuthorized]);
+
+  useEffect(() => {
+    if (isAuthorized && activeSettingsTab === 'contracts') {
+      fetchSettings();
+    }
+  }, [activeSettingsTab, isAuthorized]);
 
   const fetchCategories = async () => {
     try {

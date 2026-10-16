@@ -31,10 +31,11 @@ router.post('/', async (req, res) => {
 
     // Execute in a transaction to ensure all are updated
     const transaction = Object.entries(updates).map(([key, value]) => {
+      const valStr = (value === null || value === undefined) ? '' : String(value);
       return prisma.setting.upsert({
         where: { key },
-        update: { value: String(value) },
-        create: { key, value: String(value) },
+        update: { value: valStr },
+        create: { key, value: valStr },
       });
     });
 
