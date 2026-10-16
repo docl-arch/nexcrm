@@ -1794,10 +1794,10 @@ const Contracts = () => {
                       <div>{c.customer?.company_name || c.customer?.contact_person}</div>
                       {c.customer?.company_name && <div style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>{c.customer.contact_person}</div>}
                     </td>
-                    <td>{new Date(c.start_date).toLocaleDateString('de-DE')}</td>
+                    <td>{c.start_date ? new Date(c.start_date).toLocaleDateString('de-DE') : '-'}</td>
                     <td>{c.end_date ? new Date(c.end_date).toLocaleDateString('de-DE') : (c.contract_type === 'Mietvertrag' || c.contract_type === 'Leasing') ? 'Unbefristet' : 'Unbegrenzt'}</td>
                     <td style={{ fontWeight: 600, color: 'var(--accent-primary)' }}>
-                      €{c.amount.toFixed(2)} {(c.contract_type === 'Mietvertrag' || c.contract_type === 'Leasing') && '/ Mon.'}
+                      €{(c.amount ?? 0).toFixed(2)} {(c.contract_type === 'Mietvertrag' || c.contract_type === 'Leasing') && '/ Mon.'}
                     </td>
                     <td>
                       <span className="badge" style={{

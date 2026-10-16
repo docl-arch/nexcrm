@@ -3,7 +3,9 @@ import { createRoot } from 'react-dom/client'
 import axios from 'axios'
 import './index.css'
 
-axios.defaults.baseURL = 'https://nexcrm-backend-o5ti.onrender.com';
+if (import.meta.env.VITE_API_BASE_URL) {
+  axios.defaults.baseURL = import.meta.env.VITE_API_BASE_URL;
+}
 
 import App from './App.tsx'
 
