@@ -60,6 +60,16 @@ const Settings = () => {
   const [contractTermsKaufvertrag, setContractTermsKaufvertrag] = useState('');
   const [contractTermsDeclaration, setContractTermsDeclaration] = useState('');
   const [contractTermsKaufvertragAgb, setContractTermsKaufvertragAgb] = useState('');
+
+  // Ratenkaufvertrag Textbausteine
+  const [contractTermsRatenkaufEigentum, setContractTermsRatenkaufEigentum] = useState('');
+  const [contractTermsRatenkaufHaftung, setContractTermsRatenkaufHaftung] = useState('');
+  const [contractTermsRatenkaufBuergschaft, setContractTermsRatenkaufBuergschaft] = useState('');
+  const [contractTermsRatenkaufPaymentNotice, setContractTermsRatenkaufPaymentNotice] = useState('');
+  const [contractTermsRatenkaufSepa, setContractTermsRatenkaufSepa] = useState('');
+  const [contractTermsRatenkaufDeclaration, setContractTermsRatenkaufDeclaration] = useState('');
+  const [contractTermsRatenkaufAgb, setContractTermsRatenkaufAgb] = useState('');
+
   const [savingContracts, setSavingContracts] = useState(false);
   const [savedContracts, setSavedContracts] = useState(false);
   const [timeTrackingUrl, setTimeTrackingUrl] = useState('');
@@ -127,6 +137,14 @@ const Settings = () => {
       if (data.contract_terms_kaufvertrag !== undefined) setContractTermsKaufvertrag(data.contract_terms_kaufvertrag);
       if (data.contract_terms_declaration !== undefined) setContractTermsDeclaration(data.contract_terms_declaration);
       if (data.contract_terms_kaufvertrag_agb !== undefined) setContractTermsKaufvertragAgb(data.contract_terms_kaufvertrag_agb);
+
+      if (data.contract_terms_ratenkauf_eigentum !== undefined) setContractTermsRatenkaufEigentum(data.contract_terms_ratenkauf_eigentum);
+      if (data.contract_terms_ratenkauf_haftung !== undefined) setContractTermsRatenkaufHaftung(data.contract_terms_ratenkauf_haftung);
+      if (data.contract_terms_ratenkauf_buergschaft !== undefined) setContractTermsRatenkaufBuergschaft(data.contract_terms_ratenkauf_buergschaft);
+      if (data.contract_terms_ratenkauf_payment_notice !== undefined) setContractTermsRatenkaufPaymentNotice(data.contract_terms_ratenkauf_payment_notice);
+      if (data.contract_terms_ratenkauf_sepa !== undefined) setContractTermsRatenkaufSepa(data.contract_terms_ratenkauf_sepa);
+      if (data.contract_terms_ratenkauf_declaration !== undefined) setContractTermsRatenkaufDeclaration(data.contract_terms_ratenkauf_declaration);
+      if (data.contract_terms_ratenkauf_agb !== undefined) setContractTermsRatenkaufAgb(data.contract_terms_ratenkauf_agb);
       
       if (data.gdpr_strict !== undefined) setGdprStrict(data.gdpr_strict === 'true');
       if (data.time_tracking_url !== undefined) setTimeTrackingUrl(data.time_tracking_url);
@@ -322,7 +340,14 @@ const Settings = () => {
         saveSetting('contract_terms_footer', contractTermsFooter),
         saveSetting('contract_terms_kaufvertrag', contractTermsKaufvertrag),
         saveSetting('contract_terms_declaration', contractTermsDeclaration),
-        saveSetting('contract_terms_kaufvertrag_agb', contractTermsKaufvertragAgb)
+        saveSetting('contract_terms_kaufvertrag_agb', contractTermsKaufvertragAgb),
+        saveSetting('contract_terms_ratenkauf_eigentum', contractTermsRatenkaufEigentum),
+        saveSetting('contract_terms_ratenkauf_haftung', contractTermsRatenkaufHaftung),
+        saveSetting('contract_terms_ratenkauf_buergschaft', contractTermsRatenkaufBuergschaft),
+        saveSetting('contract_terms_ratenkauf_payment_notice', contractTermsRatenkaufPaymentNotice),
+        saveSetting('contract_terms_ratenkauf_sepa', contractTermsRatenkaufSepa),
+        saveSetting('contract_terms_ratenkauf_declaration', contractTermsRatenkaufDeclaration),
+        saveSetting('contract_terms_ratenkauf_agb', contractTermsRatenkaufAgb)
       ]);
       setSavedContracts(true);
       setTimeout(() => setSavedContracts(false), 3000);
@@ -2117,6 +2142,128 @@ const Settings = () => {
                   value={contractTermsKaufvertragAgb}
                   onChange={(e) => setContractTermsKaufvertragAgb(e.target.value)}
                   placeholder="Ausführliche AGBs für den gewerblichen Kaufvertrag (B2B)..."
+                />
+              </div>
+
+              {/* SECTION: RATENKAUFVERTRÄGE */}
+              <div style={{ marginTop: '16px', paddingTop: '20px', borderTop: '2px solid rgba(0, 184, 236, 0.3)' }}>
+                <h4 style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--accent-primary)', fontSize: '16px', marginBottom: '8px' }}>
+                  <FileText size={20} /> Ratenkaufverträge: Textbausteine & Klauseln
+                </h4>
+                <p style={{ color: 'var(--text-secondary)', fontSize: '13px', marginBottom: '20px' }}>
+                  Diese Bausteine werden automatisch beim Erstellen und Drucken von Ratenkaufverträgen auf den jeweiligen Vertragsseiten übernommen. Unterstützte Platzhalter: <code>[Kunde_Name]</code>, <code>[Gerät]</code>, <code>[KD]</code>, <code>[VTR]</code>, <code>[Datum]</code>, <code>[Betrag]</code>.
+                </p>
+              </div>
+
+              <div className="form-group">
+                <label style={{ fontWeight: 600, display: 'block', marginBottom: '8px' }}>
+                  7. Ratenkaufvertrag: Vereinbarung & Eigentumsvorbehalt (Seite 1)
+                </label>
+                <span style={{ fontSize: '12px', color: 'var(--text-secondary)', display: 'block', marginBottom: '6px' }}>
+                  Wird auf Seite 1 unterhalb der Ratenstaffelung als rechtlicher Eigentumsvorbehalt und Rücktrittsvorbehalt abgedruckt.
+                </span>
+                <textarea
+                  className="form-control"
+                  style={{ minHeight: '100px', fontFamily: 'monospace', fontSize: '13px', lineHeight: '1.5' }}
+                  value={contractTermsRatenkaufEigentum}
+                  onChange={(e) => setContractTermsRatenkaufEigentum(e.target.value)}
+                  placeholder="Bis zur vollständigen Bezahlung der offenen Forderung bleibt die Ware Eigentum der Firma Doc Laser GmbH. Es wird zur Kenntnis genommen, dass die Firma Doc Laser GmbH dem Weiterverkauf der Ware bis zur vollständigen Tilgung des Kaufpreises widerspricht..."
+                />
+              </div>
+
+              <div className="form-group">
+                <label style={{ fontWeight: 600, display: 'block', marginBottom: '8px' }}>
+                  8. Ratenkaufvertrag: Haftungsausschluss, Verbindlichkeit & Behandlungserfolg (Seite 2)
+                </label>
+                <span style={{ fontSize: '12px', color: 'var(--text-secondary)', display: 'block', marginBottom: '6px' }}>
+                  Wird auf Seite 2 oberhalb der Unterschriftenfelder für Käufer und Verkäufer platziert.
+                </span>
+                <textarea
+                  className="form-control"
+                  style={{ minHeight: '100px', fontFamily: 'monospace', fontSize: '13px', lineHeight: '1.5' }}
+                  value={contractTermsRatenkaufHaftung}
+                  onChange={(e) => setContractTermsRatenkaufHaftung(e.target.value)}
+                  placeholder="Die Doc Laser GmbH übernimmt keine Garantie für den Erfolg der Behandlungen. Dieser ist abhängig von vielen Faktoren, die der zu behandelnde Kunde mitbringt und von der richtigen Anwendung des Gerätes..."
+                />
+              </div>
+
+              <div className="form-group">
+                <label style={{ fontWeight: 600, display: 'block', marginBottom: '8px' }}>
+                  9. Ratenkaufvertrag: Selbstschuldnerische Bürgschaft – Rechtstext & Verzichtserklärungen (Seite 4)
+                </label>
+                <span style={{ fontSize: '12px', color: 'var(--text-secondary)', display: 'block', marginBottom: '6px' }}>
+                  Rechtstext für die Bürgschaftserklärung inkl. Verzicht auf Einreden (§ 770, § 771 BGB) und Ausweishinweis.
+                </span>
+                <textarea
+                  className="form-control"
+                  style={{ minHeight: '140px', fontFamily: 'monospace', fontSize: '13px', lineHeight: '1.5' }}
+                  value={contractTermsRatenkaufBuergschaft}
+                  onChange={(e) => setContractTermsRatenkaufBuergschaft(e.target.value)}
+                  placeholder="aus dem Vertrag von [Datum] in Höhe von [Betrag] EUR (inkl. MwSt) sowie der angefallenen Verzugszinsen, Mahnkosten und Lastschriftgebühren. Der Anspruch aus diesem Bürgschaftsvertrag besteht bis zur vollständigen Erfüllung der Ansprüche der Doc Laser GmbH gegenüber [Kunde_Name]..."
+                />
+              </div>
+
+              <div className="form-group">
+                <label style={{ fontWeight: 600, display: 'block', marginBottom: '8px' }}>
+                  10. Ratenkaufvertrag: Zahlungshinweis & Verwendungszweck (Seite 6)
+                </label>
+                <span style={{ fontSize: '12px', color: 'var(--text-secondary)', display: 'block', marginBottom: '6px' }}>
+                  Hinweistext auf Seite 6 oberhalb des EPC-/GiroCode QR-Codes für Banküberweisungen.
+                </span>
+                <textarea
+                  className="form-control"
+                  style={{ minHeight: '80px', fontFamily: 'monospace', fontSize: '13px', lineHeight: '1.5' }}
+                  value={contractTermsRatenkaufPaymentNotice}
+                  onChange={(e) => setContractTermsRatenkaufPaymentNotice(e.target.value)}
+                  placeholder="Um Schwierigkeiten bei Ihren Zahlungseingängen zu vermeiden sowie diese korrekt zuzuordnen, bitten wir Sie bei allen Zahlungen in Bezug auf diesen Vertrag bitte Ihren vollständigen Namen und Ihre vollständige KD Nummer im Verwendungszweck anzugeben."
+                />
+              </div>
+
+              <div className="form-group">
+                <label style={{ fontWeight: 600, display: 'block', marginBottom: '8px' }}>
+                  11. Ratenkaufvertrag: SEPA-Lastschriftmandat Text & Einzugsermächtigung (Seite 7)
+                </label>
+                <span style={{ fontSize: '12px', color: 'var(--text-secondary)', display: 'block', marginBottom: '6px' }}>
+                  Rechtstext des SEPA-Mandats oberhalb der Bankverbindungs- und Unterschriftszeilen.
+                </span>
+                <textarea
+                  className="form-control"
+                  style={{ minHeight: '100px', fontFamily: 'monospace', fontSize: '13px', lineHeight: '1.5' }}
+                  value={contractTermsRatenkaufSepa}
+                  onChange={(e) => setContractTermsRatenkaufSepa(e.target.value)}
+                  placeholder="Ich ermächtige die Doc Laser GmbH, Zahlungen von meinem Konto mittels Lastschrift einzuziehen. Zugleich weise ich mein Kreditinstitut an, die von der Doc Laser GmbH auf mein Konto gezogenen Lastschriften einzulösen..."
+                />
+              </div>
+
+              <div className="form-group">
+                <label style={{ fontWeight: 600, display: 'block', marginBottom: '8px' }}>
+                  12. Ratenkaufvertrag: Bestätigung der Kenntnisnahme, Garantiebedingungen & Wartung (Seite 8)
+                </label>
+                <span style={{ fontSize: '12px', color: 'var(--text-secondary)', display: 'block', marginBottom: '6px' }}>
+                  Garantie- und Wartungserklärung (Sicherungssiegel, jährliche Wartung, technischer Service).
+                </span>
+                <textarea
+                  className="form-control"
+                  style={{ minHeight: '120px', fontFamily: 'monospace', fontSize: '13px', lineHeight: '1.5' }}
+                  value={contractTermsRatenkaufDeclaration}
+                  onChange={(e) => setContractTermsRatenkaufDeclaration(e.target.value)}
+                  placeholder="Sollten die an den Geräten angebrachten Sicherungssiegel aufgebrochen werden, verlieren Sie den vertraglichen Garantieanspruch. Wird ab Auslieferungsdatum eine jährliche Wartung des Geräts nicht durchgeführt, erlischt der Garantieanspruch..."
+                />
+              </div>
+
+              <div className="form-group">
+                <label style={{ fontWeight: 600, display: 'block', marginBottom: '8px' }}>
+                  13. Ratenkaufvertrag: Allgemeine Geschäftsbedingungen (AGB) (Seiten 9-11)
+                </label>
+                <span style={{ fontSize: '12px', color: 'var(--text-secondary)', display: 'block', marginBottom: '6px' }}>
+                  Spezifische AGB für Ratenkaufverträge. (Hinweis: Wenn dieses Feld leer bleibt, werden automatisch die Standard-Kaufvertrags-AGB aus Punkt 6 verwendet).
+                </span>
+                <textarea
+                  className="form-control"
+                  style={{ minHeight: '120px', fontFamily: 'monospace', fontSize: '13px', lineHeight: '1.5' }}
+                  value={contractTermsRatenkaufAgb}
+                  onChange={(e) => setContractTermsRatenkaufAgb(e.target.value)}
+                  placeholder="Ausführliche AGBs speziell für Ratenkaufverträge (optional)..."
                 />
               </div>
 
