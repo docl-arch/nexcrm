@@ -75,6 +75,7 @@ model Customer {
   assigned_user_id String?
   assigned_user    User?           @relation(fields: [assigned_user_id], references: [id])
   medicalDevices   MedicalDevice[]
+  importShipments  ImportShipment[]
 }
 
 model Interaction {
@@ -113,6 +114,7 @@ model Product {
   contracts       Contract[]
   quote_items     QuoteItem[]
   mdrModels       MdrModel[]
+  importShipmentItems ImportShipmentItem[]
 }
 
 model Supplier {
@@ -171,6 +173,7 @@ model SalesOrder {
 
   items          SalesOrderItem[]
   medicalDevices MedicalDevice[]
+  importShipments ImportShipment[]
 }
 
 model SalesOrderItem {
@@ -236,6 +239,7 @@ model Manufacturer {
   products        Product[]
   mdrModels       MdrModel[]
   mdrCertificates MdrCertificate[]
+  importShipments ImportShipment[]
 }
 
 model Procurement {
@@ -506,3 +510,91 @@ model MdrHistory {
   details   String
   createdAt DateTime      @default(now())
 }
+
+model ImportShipment {
+  id                        String   @id @default(uuid())
+  reference_number          String
+  shipment_date             DateTime @default(now())
+  status                    String   @default("Angebot") // Anfrage, Angebot, bestellt, unterwegs, verzollt, geliefert
+  
+  // Relations
+  manufacturer_id           String?
+  manufacturer              Manufacturer? @relation(fields: [manufacturer_id], references: [id], onDelete: SetNull)
+  carrier_name              String?
+  customer_id               String?
+  customer                  Customer? @relation(fields: [customer_id], references: [id], onDelete: SetNull)
+  sales_order_id            String?
+  salesOrder                SalesOrder? @relation(fields: [sales_order_id], references: [id], onDelete: SetNull)
+
+  // Commercial
+  goods_value               Float    @default(0) // In foreign/document currency (e.g. 2000.0)
+  currency                  String   @default("USD") // USD, EUR
+  exchange_rate             Float    @default(1.08) // 1 EUR = X USD
+  incoterm                  String   @default("FOB") // EXW, FOB, CIF, DAP
+  port_of_loading           String?  // e.g. "Ningbo"
+  transport_mode            String   @default("Bahn") // Bahn, See, Luft
+  transit_days              Int      @default(28)
+
+  // Freight & Insurance
+  pre_carriage_cost         Float    @default(0) // Vorlauf China bei EXW in EUR
+  main_carriage_cost        Float    @default(0) // Hauptlauf in EUR
+  insurance_rate_percent    Float    @default(0.3) // Standard 0.3%
+
+  // Variant A: Verzollung NL (Verfahren 42 mit Fiskalvertreter)
+  customs_clearance_fee_nl  Float    @default(150)
+  fiscal_rep_fee_nl         Float    @default(120)
+  on_carriage_nl_hilden     Float    @default(350)
+  other_costs_nl            Float    @default(0)
+
+  // Variant B: Verzollung DE (mit EUSt 19% und Vorsteuerabzug)
+  customs_clearance_fee_de  Float    @default(180)
+  on_carriage_de_hilden     Float    @default(250)
+  other_costs_de            Float    @default(0)
+  interest_rate_pa          Float    @default(6.0) // Standard 6%
+  vat_refund_days           Int      @default(45)  // Standard 45 Tage
+
+  // Selected Variant for Cost Price Adoption
+  selected_variant          String?  @default("A") // "A" or "B"
+
+  // Files (PDFs, docs)
+  invoice_file              String?
+  packing_list_file         String?
+  carrier_offer_file        String?
+  other_files               String?
+
+  notes                     String?
+
+  items                     ImportShipmentItem[]
+  packages                  ImportShipmentPackage[]
+
+  createdAt                 DateTime @default(now())
+  updatedAt                 DateTime @updatedAt
+}
+
+model ImportShipmentItem {
+  id                 String         @id @default(uuid())
+  shipment_id        String
+  shipment           ImportShipment @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
+  product_id         String?
+  product            Product?       @relation(fields: [product_id], references: [id], onDelete: SetNull)
+  item_name          String
+  quantity           Int            @default(1)
+  unit_price         Float          @default(0) // In shipment currency
+  total_price        Float          @default(0) // In shipment currency
+  hs_code            String?
+  duty_rate_percent  Float          @default(0)
+}
+
+model ImportShipmentPackage {
+  id                   String         @id @default(uuid())
+  shipment_id          String
+  shipment             ImportShipment @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
+  package_number       Int            @default(1)
+  length_cm            Float
+  width_cm             Float
+  height_cm            Float
+  gross_weight_kg      Float
+  volume_cbm           Float
+  chargeable_weight_kg Float
+}
+

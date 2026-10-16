@@ -68,6 +68,7 @@ import contractsRouter from './routes/contracts';
 import quotesRouter from './routes/quotes';
 import expensesRouter from './routes/expenses';
 import mdrRouter from './routes/mdr';
+import importShipmentsRouter from './routes/importShipments';
 
 // Apply Auth Middleware to all API routes
 app.use('/api', authMiddleware);
@@ -90,6 +91,7 @@ app.use('/api/interactions', interactionsRouter);
 app.use('/api/contracts', contractsRouter);
 app.use('/api/expenses', expensesRouter);
 app.use('/api/mdr', mdrRouter);
+app.use('/api/import-shipments', importShipmentsRouter);
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok' });
 });

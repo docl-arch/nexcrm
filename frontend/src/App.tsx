@@ -36,6 +36,7 @@ import MdrDocuments from './pages/mdr/MdrDocuments';
 import MdrMaintenance from './pages/mdr/MdrMaintenance';
 import MdrCompliance from './pages/mdr/MdrCompliance';
 import FinancingCalculator from './pages/FinancingCalculator';
+import ImportCalculator from './pages/ImportCalculator';
 
 function App() {
   const [theme, setTheme] = useState(() => {
@@ -504,6 +505,15 @@ function App() {
                         Logistik
                       </NavLink>
                     )}
+                    {allowedTabs.includes('procurement') && (
+                      <NavLink 
+                        onClick={() => setIsMobileMenuOpen(false)} to="/import-calculator" 
+                        className={({ isActive }) => `nav-sub-item ${isActive ? 'active' : ''}`}
+                      >
+                        <Calculator size={16} />
+                        Import-Kostenrechner
+                      </NavLink>
+                    )}
                     {allowedTabs.includes('products') && (
                       <NavLink 
                         onClick={() => setIsMobileMenuOpen(false)} to="/products" 
@@ -823,6 +833,8 @@ function App() {
             <Route path="/kanban" element={allowedTabs.includes('kanban') ? <KanbanBoard /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
             <Route path="/procurement" element={allowedTabs.includes('procurement') ? <Procurement /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
             <Route path="/logistics" element={allowedTabs.includes('procurement') ? <Procurement /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
+            <Route path="/import-calculator" element={allowedTabs.includes('procurement') ? <ImportCalculator /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
+            <Route path="/procurement/import-calculator" element={allowedTabs.includes('procurement') ? <ImportCalculator /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
             <Route path="/sales" element={allowedTabs.includes('sales') ? <Sales /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
             <Route path="/quotes" element={allowedTabs.includes('sales') ? <Quotes /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
             <Route path="/financing" element={allowedTabs.includes('sales') ? <FinancingCalculator /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />

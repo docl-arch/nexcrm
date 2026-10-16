@@ -1,8 +1,8 @@
 import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import axios from 'axios';
-import { Plus, ShoppingCart, Truck, Clipboard, Tag, Trash2, CheckCircle, ArrowRight, Search, ArrowUp, ArrowDown, ShieldCheck } from 'lucide-react';
+import { Plus, ShoppingCart, Truck, Clipboard, Tag, Trash2, CheckCircle, ArrowRight, Search, ArrowUp, ArrowDown, ShieldCheck, Calculator } from 'lucide-react';
 import { useTableSort } from '../hooks/useTableSort';
 
 
@@ -68,6 +68,7 @@ interface ProcurementItem {
 
 const Procurement = () => {
   const location = useLocation();
+  const navigate = useNavigate();
   const isLogisticsMode = location.pathname.includes('/logistics');
 
   const [activeTab, setActiveTab] = useState<'items' | 'suppliers'>('items');
@@ -512,6 +513,14 @@ const Procurement = () => {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
         <h1>{isLogisticsMode ? 'Logistik & Wareneingang' : 'Beschaffung & Einkauf'}</h1>
         <div style={{ display: 'flex', gap: '12px' }}>
+          <button 
+            className="btn btn-secondary" 
+            onClick={() => navigate('/import-calculator')} 
+            style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'rgba(59, 130, 246, 0.1)', border: '1px solid rgba(59, 130, 246, 0.3)', color: 'var(--accent-primary)' }}
+          >
+            <Calculator size={16} />
+            Import-Kostenrechner
+          </button>
           {activeTab === 'items' ? (
             <button className="btn btn-primary" onClick={() => { resetProcurementForm(); setIsProcurementModalOpen(true); }}>
               <Plus size={16} /> Neue Bestellung
