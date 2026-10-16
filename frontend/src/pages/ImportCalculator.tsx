@@ -210,6 +210,11 @@ export default function ImportCalculator() {
   const [formItems, setFormItems] = useState<ShipmentItem[]>([]);
   const [formPackages, setFormPackages] = useState<PackageItem[]>([]);
 
+  // Quick Product Adder State (Tab 1)
+  const [quickProductId, setQuickProductId] = useState('');
+  const [quickQty, setQuickQty] = useState<number>(1);
+  const [quickPrice, setQuickPrice] = useState<number | ''>('');
+
   // Files
   const [invoiceFile, setInvoiceFile] = useState<string | null>(null);
   const [packingListFile, setPackingListFile] = useState<string | null>(null);
@@ -220,26 +225,66 @@ export default function ImportCalculator() {
   const fetchData = async () => {
     try {
       setLoading(true);
-      const [shipmentsRes, statsRes, mfRes, prodRes, custRes, setRes, salesRes] = await Promise.all([
-        axios.get('/api/import-shipments'),
-        axios.get('/api/import-shipments/stats/summary'),
-        axios.get('/api/manufacturers'),
-        axios.get('/api/products'),
-        axios.get('/api/customers'),
-        axios.get('/api/settings').catch(() => ({ data: {} })),
-        axios.get('/api/sales').catch(() => ({ data: [] }))
+      const [
+        shipmentsRes,
+        statsRes,
+        mfRes,
+        prodRes,
+        custRes,
+        setRes,
+        salesRes,
+        procRes
+      ] = await Promise.all([
+        axios.get('/api/import-shipments').catch(err => {
+          console.warn('Could not load import shipments:', err);
+          return { data: [] };
+        }),
+        axios.get('/api/import-shipments/stats/summary').catch(err => {
+          console.warn('Could not load stats summary:', err);
+          return { data: null };
+        }),
+        axios.get('/api/manufacturers').catch(err => {
+          console.error('Could not load manufacturers:', err);
+          return { data: [] };
+        }),
+        axios.get('/api/products').catch(err => {
+          console.error('Could not load products:', err);
+          return { data: [] };
+        }),
+        axios.get('/api/customers').catch(err => {
+          console.error('Could not load customers:', err);
+          return { data: [] };
+        }),
+        axios.get('/api/settings').catch(err => {
+          console.warn('Could not load settings:', err);
+          return { data: {} };
+        }),
+        axios.get('/api/sales').catch(err => {
+          console.warn('Could not load sales orders:', err);
+          return { data: [] };
+        }),
+        axios.get('/api/procurements').catch(err => {
+          console.warn('Could not load procurements (Logistik):', err);
+          return { data: [] };
+        })
       ]);
 
-      const loadedShipments = shipmentsRes.data || [];
+      const loadedShipments = Array.isArray(shipmentsRes.data) ? shipmentsRes.data : [];
+      const loadedManufacturers = Array.isArray(mfRes.data) ? mfRes.data : [];
+      const loadedProducts = Array.isArray(prodRes.data) ? prodRes.data : [];
+      const loadedCustomers = Array.isArray(custRes.data) ? custRes.data : [];
+      const loadedSales = Array.isArray(salesRes.data) ? salesRes.data : [];
+      const loadedProcurements = Array.isArray(procRes.data) ? procRes.data : [];
+
       setShipments(loadedShipments);
       setStats(statsRes.data || null);
-      setManufacturers(mfRes.data || []);
-      setProducts(prodRes.data || []);
-      setCustomers(custRes.data || []);
-      setSalesOrders(salesRes.data || []);
+      setManufacturers(loadedManufacturers);
+      setProducts(loadedProducts);
+      setCustomers(loadedCustomers);
+      setSalesOrders(loadedSales);
 
-      // Build Carriers list from settings & existing shipments
-      const defaultCarriers = [
+      // Build Carriers list from settings, procurements (Logistik) & existing shipments
+      const carrierSet = new Set<string>([
         'Dachser / Trans-Eurasia Rail',
         'DHL Global Forwarding',
         'Clearfreight',
@@ -249,20 +294,34 @@ export default function ImportCalculator() {
         'DSV Panalpina',
         'FedEx Trade Networks',
         'DDP'
-      ];
+      ]);
 
+      // Add from settings
       if (typeof setRes.data?.speditionen === 'string') {
-        const fromSettings = setRes.data.speditionen.split(',').map((s: string) => s.trim()).filter(Boolean);
-        defaultCarriers.push(...fromSettings);
+        setRes.data.speditionen.split(',').forEach((s: string) => {
+          const trimmed = s.trim();
+          if (trimmed) carrierSet.add(trimmed);
+        });
       }
 
-      loadedShipments.forEach((s: any) => {
-        if (s.carrier_name && !defaultCarriers.includes(s.carrier_name)) {
-          defaultCarriers.push(s.carrier_name);
+      // Add from Logistik (procurements)
+      loadedProcurements.forEach((p: any) => {
+        if (p.spedition && typeof p.spedition === 'string') {
+          const trimmed = p.spedition.trim();
+          if (trimmed) carrierSet.add(trimmed);
         }
       });
 
-      setAvailableCarriers(Array.from(new Set(defaultCarriers)));
+      // Add from existing import shipments
+      loadedShipments.forEach((s: any) => {
+        if (s.carrier_name && typeof s.carrier_name === 'string') {
+          const trimmed = s.carrier_name.trim();
+          if (trimmed) carrierSet.add(trimmed);
+        }
+      });
+
+      const carrierList = Array.from(carrierSet).sort((a, b) => a.localeCompare(b));
+      setAvailableCarriers(carrierList);
     } catch (err) {
       console.error('Error fetching import calculator data:', err);
     } finally {
@@ -738,6 +797,44 @@ export default function ImportCalculator() {
       next[index] = cur;
       return next;
     });
+  };
+
+  // Quick Product Selection Handlers (Tab 1)
+  const handleQuickProductSelect = (id: string) => {
+    setQuickProductId(id);
+    const prod = products.find(p => p.id === id);
+    if (prod) {
+      setQuickPrice(prod.cost > 0 ? prod.cost : '');
+    } else {
+      setQuickPrice('');
+    }
+  };
+
+  const handleAddQuickProduct = () => {
+    if (!quickProductId) return;
+    const prod = products.find(p => p.id === quickProductId);
+    if (!prod) return;
+    const qty = Number(quickQty) > 0 ? Number(quickQty) : 1;
+    const price = quickPrice !== '' ? Number(quickPrice) : (prod.cost || 0);
+    const newItem: ShipmentItem = {
+      product_id: prod.id,
+      item_name: prod.name,
+      quantity: qty,
+      unit_price: price,
+      total_price: qty * price,
+      hs_code: prod.hs_code || '8543709990',
+      duty_rate_percent: 0.0
+    };
+    setFormItems(prev => {
+      const next = [...prev, newItem];
+      const sum = next.reduce((s, it) => s + (it.quantity * it.unit_price), 0);
+      setGoodsValue(sum);
+      return next;
+    });
+    setQuickProductId('');
+    setQuickQty(1);
+    setQuickPrice('');
+    showNotification(`Produkt "${prod.name}" hinzugefügt`);
   };
 
   // Remove Item
@@ -1240,16 +1337,24 @@ export default function ImportCalculator() {
 
                     {/* LIEFERANT / HERSTELLER DROPDOWN */}
                     <div className="form-group">
-                      <label>Lieferant / Hersteller</label>
+                      <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span>Lieferant / Hersteller *</span>
+                        <span style={{ fontSize: '11px', color: 'var(--accent-primary)' }}>
+                          {manufacturers.length} aus Logistik
+                        </span>
+                      </label>
                       <select 
                         className="form-control"
                         value={manufacturerId}
-                        onChange={e => setManufacturerId(e.target.value)}
+                        onChange={e => {
+                          setManufacturerId(e.target.value);
+                          setQuickProductId('');
+                        }}
                       >
-                        <option value="">— Bitte Lieferant wählen —</option>
+                        <option value="">— Bitte Lieferant wählen ({manufacturers.length} vorhanden) —</option>
                         {manufacturers.map(m => (
                           <option key={m.id} value={m.id}>
-                            {m.name} {m.contact_person ? `(${m.contact_person.trim()})` : ''}
+                            {m.name} {m.contact_person ? `(Kontakt: ${m.contact_person.trim()})` : ''}
                           </option>
                         ))}
                       </select>
@@ -1257,7 +1362,12 @@ export default function ImportCalculator() {
 
                     {/* SPEDITEUR DROPDOWN */}
                     <div className="form-group">
-                      <label>Spediteur / Frachtführer</label>
+                      <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span>Spediteur / Frachtführer</span>
+                        <span style={{ fontSize: '11px', color: 'var(--accent-primary)' }}>
+                          {availableCarriers.length} aus Logistik/ERP
+                        </span>
+                      </label>
                       {!isCustomCarrier ? (
                         <select 
                           className="form-control"
@@ -1271,7 +1381,7 @@ export default function ImportCalculator() {
                             }
                           }}
                         >
-                          <option value="">— Spediteur wählen —</option>
+                          <option value="">— Spediteur wählen ({availableCarriers.length} verfügbar) —</option>
                           {availableCarriers.map(c => (
                             <option key={c} value={c}>{c}</option>
                           ))}
@@ -1302,16 +1412,25 @@ export default function ImportCalculator() {
 
                     {/* KUNDE DROPDOWN */}
                     <div className="form-group">
-                      <label>Optional: Kunde</label>
+                      <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span>Optional: Kunde</span>
+                        <span style={{ fontSize: '11px', color: 'var(--accent-primary)' }}>
+                          {customers.length} aus Kundenstamm
+                        </span>
+                      </label>
                       <select 
                         className="form-control"
                         value={customerId}
                         onChange={e => setCustomerId(e.target.value)}
                       >
-                        <option value="">— Kein Kunde zugeordnet —</option>
+                        <option value="">— Kein Kunde zugeordnet ({customers.length} verfügbar) —</option>
                         {customers.map(c => {
-                          const contactName = c.contact_person || [c.first_name, c.last_name].filter(Boolean).join(' ');
-                          const label = `${c.customer_number ? `[${c.customer_number}] ` : ''}${c.company_name ? `${c.company_name} — ` : ''}${contact} ${c.city ? `(${c.city})` : ''} ${c.type === 'active' ? '✓ Kunde' : '(Lead)'}`.replace(/\s+/g, ' ');
+                          const contactName = (c.contact_person || [c.first_name, c.last_name].filter(Boolean).join(' ')).trim();
+                          const companyOrContact = c.company_name ? `${c.company_name}${contactName ? ` (${contactName})` : ''}` : contactName || 'Kunde';
+                          const cityPart = c.city ? ` [${c.city}]` : '';
+                          const numPart = c.customer_number ? `${c.customer_number} - ` : '';
+                          const typeBadge = c.type === 'active' ? '✓' : '(Lead)';
+                          const label = `${typeBadge} ${numPart}${companyOrContact}${cityPart}`;
                           return (
                             <option key={c.id} value={c.id}>{label}</option>
                           );
@@ -1321,13 +1440,18 @@ export default function ImportCalculator() {
 
                     {/* VERKAUFSAUFTRAG / RECHNUNG DROPDOWN */}
                     <div className="form-group">
-                      <label>Optional: Verkaufsauftrag / Rechnung</label>
+                      <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span>Optional: Verkaufsauftrag</span>
+                        <span style={{ fontSize: '11px', color: 'var(--accent-primary)' }}>
+                          {salesOrders.length} Aufträge
+                        </span>
+                      </label>
                       <select 
                         className="form-control"
                         value={salesOrderId}
                         onChange={e => setSalesOrderId(e.target.value)}
                       >
-                        <option value="">— Kein Auftrag verknüpft —</option>
+                        <option value="">— Kein Auftrag verknüpft ({salesOrders.length} vorhanden) —</option>
                         {salesOrders.map(o => (
                           <option key={o.id} value={o.id}>
                             {o.invoice_number || `Auftrag #${o.id.slice(0, 8).toUpperCase()}`} ({new Date(o.order_date).toLocaleDateString('de-DE')}) — {o.customer?.company_name || o.customer?.contact_person || 'Kunde'} {o.totalAmount ? `(€ ${o.totalAmount.toFixed(2)})` : ''}
@@ -1359,6 +1483,147 @@ export default function ImportCalculator() {
                         <option value="Luft">Luftfracht</option>
                       </select>
                     </div>
+                  </div>
+
+                  {/* 2. ERP-PRODUKTE & POSITIONEN DIREKTAUSWAHL */}
+                  <div style={{
+                    background: 'rgba(255, 255, 255, 0.02)',
+                    border: '1px solid rgba(0, 184, 236, 0.25)',
+                    borderRadius: '12px',
+                    padding: '16px 20px',
+                    marginBottom: '22px'
+                  }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                      <div>
+                        <h4 style={{ fontSize: '14px', fontWeight: 600, color: 'var(--accent-primary)', margin: 0 }}>
+                          2. ERP-Produkte zur Sendung hinzufügen ({products.length} Artikel im Stamm)
+                        </h4>
+                        <p style={{ fontSize: '12px', color: 'var(--text-secondary)', margin: '4px 0 0 0' }}>
+                          Wählen Sie Produkte aus dem ERP-Katalog aus, um Positionen für Zollwert & Landed Cost anzulegen.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={() => setActiveTab('items')}
+                        style={{ fontSize: '11px', padding: '5px 10px' }}
+                      >
+                        <Layers size={13} style={{ marginRight: '4px' }} /> Alle {formItems.length} Positionen im Detail
+                      </button>
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: '2fr 80px 120px auto', gap: '10px', alignItems: 'flex-end' }}>
+                      <div className="form-group" style={{ marginBottom: 0 }}>
+                        <label style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
+                          Produkt auswählen {manufacturerId ? '(Lieferanten-Produkte oben)' : ''}
+                        </label>
+                        <select
+                          className="form-control"
+                          value={quickProductId}
+                          onChange={e => handleQuickProductSelect(e.target.value)}
+                        >
+                          <option value="">— Bitte Produkt wählen ({products.length} verfügbar) —</option>
+                          {manufacturerId && products.filter(p => p.manufacturer_id === manufacturerId || p.manufacturer?.id === manufacturerId).length > 0 && (
+                            <optgroup label="★ Produkte des gewählten Lieferanten">
+                              {products.filter(p => p.manufacturer_id === manufacturerId || p.manufacturer?.id === manufacturerId).map(p => (
+                                <option key={p.id} value={p.id}>
+                                  ★ [Art.-Nr. {p.sku}] {p.name} {p.cost > 0 ? `(EK: €${p.cost.toFixed(2)})` : ''}
+                                </option>
+                              ))}
+                            </optgroup>
+                          )}
+                          <optgroup label="Alle weiteren ERP-Produkte">
+                            {products
+                              .filter(p => !manufacturerId || (p.manufacturer_id !== manufacturerId && p.manufacturer?.id !== manufacturerId))
+                              .map(p => (
+                                <option key={p.id} value={p.id}>
+                                  [Art.-Nr. {p.sku}] {p.name} {p.cost > 0 ? `(EK: €${p.cost.toFixed(2)})` : ''}
+                                </option>
+                              ))}
+                          </optgroup>
+                        </select>
+                      </div>
+
+                      <div className="form-group" style={{ marginBottom: 0 }}>
+                        <label style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>Menge</label>
+                        <input
+                          type="number"
+                          min="1"
+                          className="form-control"
+                          value={quickQty}
+                          onChange={e => setQuickQty(Math.max(1, parseInt(e.target.value) || 1))}
+                        />
+                      </div>
+
+                      <div className="form-group" style={{ marginBottom: 0 }}>
+                        <label style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>Preis ({currency})</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          className="form-control"
+                          value={quickPrice}
+                          onChange={e => setQuickPrice(e.target.value === '' ? '' : parseFloat(e.target.value))}
+                          placeholder="z.B. 1200"
+                        />
+                      </div>
+
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={handleAddQuickProduct}
+                        disabled={!quickProductId}
+                        style={{ height: '36px', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px' }}
+                      >
+                        <Plus size={14} /> Position hinzufügen
+                      </button>
+                    </div>
+
+                    {/* Quick Positions Summary */}
+                    {formItems.length > 0 && (
+                      <div style={{ marginTop: '14px', paddingTop: '12px', borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                          <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-primary)' }}>
+                            Erfasste Positionen ({formItems.length}):
+                          </span>
+                          <span style={{ fontSize: '12px', color: 'var(--accent-primary)', fontWeight: 700 }}>
+                            Warenwert Positionen: {formItems.reduce((sum, it) => sum + (it.quantity * it.unit_price), 0).toLocaleString('de-DE', { minimumFractionDigits: 2 })} {currency}
+                          </span>
+                        </div>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                          {formItems.map((it, idx) => (
+                            <div
+                              key={idx}
+                              style={{
+                                background: 'rgba(15, 23, 42, 0.6)',
+                                border: '1px solid rgba(255, 255, 255, 0.1)',
+                                borderRadius: '8px',
+                                padding: '6px 10px',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '8px',
+                                fontSize: '12px'
+                              }}
+                            >
+                              <span style={{ fontWeight: 600 }}>{it.quantity}x</span>
+                              <span style={{ maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                {it.item_name}
+                              </span>
+                              <span style={{ color: 'var(--accent-primary)' }}>
+                                ({it.unit_price} {currency})
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveItem(idx)}
+                                style={{ background: 'transparent', border: 'none', color: '#ef4444', cursor: 'pointer', padding: '0 2px' }}
+                                title="Position entfernen"
+                              >
+                                <X size={13} />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   <h3 style={{ fontSize: '15px', fontWeight: 600, marginBottom: '14px', color: 'var(--accent-primary)' }}>
@@ -1760,14 +2025,25 @@ export default function ImportCalculator() {
                               className="form-control"
                               value={it.product_id || ''}
                               onChange={e => handleUpdateItem(idx, 'product_id', e.target.value)}
-                              style={{ width: '220px', fontSize: '12px' }}
+                              style={{ width: '230px', fontSize: '12px' }}
                             >
                               <option value="">— Kein ERP-Link / Freier Artikel —</option>
-                              {products.map(p => (
-                                <option key={p.id} value={p.id}>
-                                  [Art.-Nr. {p.sku}] {p.name} {p.cost > 0 ? `(EK: €${p.cost.toFixed(2)})` : ''}
-                                </option>
-                              ))}
+                              {manufacturerId && products.filter(p => p.manufacturer_id === manufacturerId || p.manufacturer?.id === manufacturerId).length > 0 && (
+                                <optgroup label="★ Produkte des gewählten Lieferanten">
+                                  {products.filter(p => p.manufacturer_id === manufacturerId || p.manufacturer?.id === manufacturerId).map(p => (
+                                    <option key={p.id} value={p.id}>
+                                      ★ [Art.-Nr. {p.sku}] {p.name} {p.cost > 0 ? `(EK: €${p.cost.toFixed(2)})` : ''}
+                                    </option>
+                                  ))}
+                                </optgroup>
+                              )}
+                              <optgroup label={`Alle ERP-Produkte (${products.length} Artikel)`}>
+                                {products.map(p => (
+                                  <option key={p.id} value={p.id}>
+                                    [Art.-Nr. {p.sku}] {p.name} {p.cost > 0 ? `(EK: €${p.cost.toFixed(2)})` : ''}
+                                  </option>
+                                ))}
+                              </optgroup>
                             </select>
                           </td>
                           <td style={{ padding: '10px' }}>

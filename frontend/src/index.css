@@ -502,13 +502,15 @@ div[style*="position: fixed"] .card {
   border: 1px solid #cbd5e1 !important;
 }
 
-.import-calc-modal-dialog select option {
+.import-calc-modal-dialog select option,
+.import-calc-modal-dialog select optgroup {
   background-color: #0f172a !important;
   color: #f8fafc !important;
   padding: 8px !important;
 }
 
-:root.light .import-calc-modal-dialog select option {
+:root.light .import-calc-modal-dialog select option,
+:root.light .import-calc-modal-dialog select optgroup {
   background-color: #ffffff !important;
   color: #0f172a !important;
   padding: 8px !important;
