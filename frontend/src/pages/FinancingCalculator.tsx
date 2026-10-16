@@ -227,6 +227,34 @@ Zinssatz: ${interestRate.toFixed(1)}% p.a.`;
     const vatid = settings.briefkopf_vatid || 'DE123456789';
     const logoUrl = settings.briefkopf_logo || '';
 
+    // Convert logo to Base64 so it prints reliably in the new window
+    let logoBase64 = '';
+    const logoCandidates = [
+      logoUrl,
+      '/uploads/1784901770049-460608071-Doclaser_Logo_.png',
+      '/doclaser_logo_new.png',
+      '/logo.png'
+    ].filter(Boolean);
+
+    for (const cand of logoCandidates) {
+      if (!cand) continue;
+      try {
+        const fullUrl = cand.startsWith('http') ? cand : `${window.location.origin}${cand.startsWith('/') ? '' : '/'}${cand}`;
+        const res = await fetch(fullUrl);
+        if (res.ok) {
+          const blob = await res.blob();
+          logoBase64 = await new Promise<string>((resolve) => {
+            const reader = new FileReader();
+            reader.onloadend = () => resolve(reader.result as string);
+            reader.readAsDataURL(blob);
+          });
+          if (logoBase64) break;
+        }
+      } catch (err) {
+        console.warn('Could not load logo candidate for print:', cand, err);
+      }
+    }
+
     const selectedCust = customers.find(c => c.id === selectedCustomerId);
     const activeProd = products.find(p => p.id === selectedProductId);
     const prodTitle = activeProd ? activeProd.name : (customProductName || 'Medizinisches Lasersystem');
@@ -251,11 +279,15 @@ Zinssatz: ${interestRate.toFixed(1)}% p.a.`;
       <html>
       <head>
         <meta charset="utf-8" />
+        <base href="${window.location.origin}/">
         <title>Finanzierungsangebot - ${prodTitle}</title>
         <style>
           @page { size: A4; margin: 20mm; }
+          * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
           body { font-family: 'Inter', system-ui, -apple-system, sans-serif; color: #0f172a; margin: 0; padding: 20px; font-size: 12px; line-height: 1.5; }
           .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #0284c7; padding-bottom: 20px; margin-bottom: 30px; }
+          .logo-container { margin-bottom: 12px; }
+          .logo-container img { max-height: 48px; max-width: 220px; object-fit: contain; display: block; }
           .title { font-size: 24px; font-weight: 800; color: #0f172a; margin-bottom: 4px; }
           .subtitle { font-size: 13px; color: #64748b; }
           .grid-2 { display: flex; justify-content: space-between; gap: 40px; margin-bottom: 30px; }
@@ -269,7 +301,15 @@ Zinssatz: ${interestRate.toFixed(1)}% p.a.`;
       <body>
         <div class="header">
           <div>
-            ${logoUrl ? `<img src="${logoUrl}" style="max-height: 50px; max-width: 180px; object-fit: contain; margin-bottom: 8px;" alt="Logo"/>` : `<div style="font-size: 22px; font-weight: 800; color: #0284c7;">${companyName}</div>`}
+            <div class="logo-container">
+              ${logoBase64 
+                ? `<img src="${logoBase64}" alt="DOC LASER Logo"/>` 
+                : (logoUrl 
+                    ? `<img src="${logoUrl.startsWith('http') ? logoUrl : (window.location.origin + logoUrl)}" alt="Logo"/>` 
+                    : `<div style="font-size: 24px; font-weight: 800; color: #0284c7; letter-spacing: 1px;">${companyName}</div>`
+                  )
+              }
+            </div>
             <div class="title">Finanzierungsangebot & Ratenkalkulation</div>
             <div class="subtitle">Unverbindliches Ratenangebot für Praxis- und Medizintechnik</div>
           </div>
@@ -362,9 +402,17 @@ Zinssatz: ${interestRate.toFixed(1)}% p.a.`;
         </div>
 
         <script>
-          window.onload = function() {
+          function doPrint() {
+            window.focus();
             window.print();
-          };
+          }
+          if (document.readyState === 'complete') {
+            setTimeout(doPrint, 250);
+          } else {
+            window.addEventListener('load', function() {
+              setTimeout(doPrint, 250);
+            });
+          }
         </script>
       </body>
       </html>
