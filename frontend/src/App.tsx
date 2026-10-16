@@ -35,6 +35,7 @@ import MdrCertificates from './pages/mdr/MdrCertificates';
 import MdrDocuments from './pages/mdr/MdrDocuments';
 import MdrMaintenance from './pages/mdr/MdrMaintenance';
 import MdrCompliance from './pages/mdr/MdrCompliance';
+import FinancingCalculator from './pages/FinancingCalculator';
 
 function App() {
   const [theme, setTheme] = useState(() => {
@@ -669,6 +670,15 @@ function App() {
                         Angebote
                       </NavLink>
                     )}
+                    {allowedTabs.includes('sales') && (
+                      <NavLink 
+                        onClick={() => setIsMobileMenuOpen(false)} to="/financing" 
+                        className={({ isActive }) => `nav-sub-item ${isActive ? 'active' : ''}`}
+                      >
+                        <Calculator size={16} />
+                        Finanzierungsrechner
+                      </NavLink>
+                    )}
                     {allowedTabs.includes('contracts') && (
                       <NavLink 
                         onClick={() => setIsMobileMenuOpen(false)} to="/contracts" 
@@ -815,6 +825,8 @@ function App() {
             <Route path="/logistics" element={allowedTabs.includes('procurement') ? <Procurement /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
             <Route path="/sales" element={allowedTabs.includes('sales') ? <Sales /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
             <Route path="/quotes" element={allowedTabs.includes('sales') ? <Quotes /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
+            <Route path="/financing" element={allowedTabs.includes('sales') ? <FinancingCalculator /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
+            <Route path="/sales/financing" element={allowedTabs.includes('sales') ? <FinancingCalculator /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
             <Route path="/expenses" element={allowedTabs.includes('accounting') ? <Expenses /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
             <Route path="/euer" element={allowedTabs.includes('accounting') ? <Euer /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
             <Route path="/contracts" element={allowedTabs.includes('contracts') ? <Contracts /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
