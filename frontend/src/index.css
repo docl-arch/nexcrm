@@ -9,9 +9,9 @@
   --border-color: rgba(255, 255, 255, 0.1);
   --text-primary: #f8fafc;
   --text-secondary: #94a3b8;
-  --accent-primary: #3b82f6;
+  --accent-primary: #00b8ec;
   --accent-secondary: #8b5cf6;
-  --accent-gradient: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
+  --accent-gradient: linear-gradient(135deg, #00b8ec, var(--accent-secondary));
   --success: #10b981;
   --danger: #ef4444;
   --warning: #f59e0b;
@@ -44,7 +44,7 @@
   --border-color: rgba(0, 0, 0, 0.08);
   --text-primary: #0f172a;
   --text-secondary: #64748b;
-  --accent-primary: #2563eb;
+  --accent-primary: #00b8ec;
   --accent-secondary: #7c3aed;
   --success: #059669;
   --danger: #dc2626;
@@ -76,7 +76,7 @@ body {
   min-height: 100vh;
   overflow-x: hidden;
   background-image: 
-    radial-gradient(circle at 15% 50%, rgba(59, 130, 246, 0.15), transparent 25%),
+    radial-gradient(circle at 15% 50%, rgba(0, 184, 236, 0.15), transparent 25%),
     radial-gradient(circle at 85% 30%, rgba(139, 92, 246, 0.15), transparent 25%);
   background-attachment: fixed;
   transition: background-color var(--transition-medium), color var(--transition-medium), border-color var(--transition-medium);
@@ -84,7 +84,7 @@ body {
 
 :root.light body {
   background-image: 
-    radial-gradient(circle at 15% 50%, rgba(59, 130, 246, 0.06), transparent 25%),
+    radial-gradient(circle at 15% 50%, rgba(0, 184, 236, 0.06), transparent 25%),
     radial-gradient(circle at 85% 30%, rgba(139, 92, 246, 0.06), transparent 25%);
 }
 
@@ -183,12 +183,12 @@ body {
 .btn-primary {
   background: var(--accent-gradient);
   color: white;
-  box-shadow: 0 4px 15px rgba(59, 130, 246, 0.4);
+  box-shadow: 0 4px 15px rgba(0, 184, 236, 0.4);
 }
 
 .btn-primary:hover {
   transform: translateY(-2px);
-  box-shadow: 0 6px 20px rgba(59, 130, 246, 0.6);
+  box-shadow: 0 6px 20px rgba(0, 184, 236, 0.6);
 }
 
 .btn-secondary {
@@ -253,7 +253,7 @@ tr:hover td {
   font-weight: 600;
 }
 .badge-active { background: rgba(16, 185, 129, 0.2); color: var(--success); }
-.badge-lead { background: rgba(59, 130, 246, 0.2); color: var(--accent-primary); }
+.badge-lead { background: rgba(0, 184, 236, 0.2); color: var(--accent-primary); }
 .badge-warning { background: rgba(245, 158, 11, 0.2); color: var(--warning); }
 
 /* Forms */
@@ -287,7 +287,7 @@ tr:hover td {
 .form-control:focus {
   outline: none;
   border-color: var(--accent-primary);
-  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.25);
+  box-shadow: 0 0 0 3px rgba(0, 184, 236, 0.25);
   background: var(--bg-input);
   color: var(--text-primary) !important;
 }
@@ -345,8 +345,286 @@ input:-webkit-autofill {
 }
 
 .nav-sub-item.active {
-  background: rgba(59, 130, 246, 0.15);
+  background: rgba(0, 184, 236, 0.15);
   color: var(--accent-primary);
   border-left: 3px solid var(--accent-primary);
   border-radius: 0 8px 8px 0;
+}
+
+/* Universal Light Grey Popup Modals System */
+.modal-content,
+.modal-card,
+.modal-dialog {
+  background: #f8fafc !important;
+  color: #0f172a !important;
+  border: 1px solid #cbd5e1 !important;
+  box-shadow: 0 25px 60px rgba(0, 0, 0, 0.35) !important;
+}
+
+/* All Popup Glass Panels inside fixed backdrops */
+div[style*="position: fixed"] > .glass-panel,
+div[style*="position: 'fixed'"] > .glass-panel,
+.modal-backdrop .glass-panel,
+.modal-backdrop .card {
+  background: #f8fafc !important;
+  color: #0f172a !important;
+  border: 1px solid #cbd5e1 !important;
+  box-shadow: 0 25px 60px rgba(0, 0, 0, 0.35) !important;
+}
+
+/* Headings and labels inside Modals */
+.modal-content h1, .modal-content h2, .modal-content h3, .modal-content h4,
+.modal-content label,
+.modal-backdrop h1, .modal-backdrop h2, .modal-backdrop h3, .modal-backdrop h4,
+.modal-backdrop label {
+  color: #0f172a !important;
+}
+
+.modal-content label,
+.modal-backdrop label {
+  color: #334155 !important;
+  font-weight: 600 !important;
+}
+
+/* Form inputs & select boxes inside Modals */
+.modal-content .form-control,
+.modal-backdrop .form-control,
+.modal-content input,
+.modal-backdrop input,
+.modal-content select,
+.modal-backdrop select,
+.modal-content textarea,
+.modal-backdrop textarea {
+  background: #ffffff !important;
+  color: #0f172a !important;
+  border: 1px solid #cbd5e1 !important;
+}
+
+.modal-content select option,
+.modal-backdrop select option,
+select.form-control option {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+}
+
+/* Inner cards inside modals */
+.modal-content .card,
+.modal-backdrop .card,
+div[style*="position: fixed"] .card {
+  background: #ffffff !important;
+  border: 1px solid #e2e8f0 !important;
+  color: #0f172a !important;
+}
+
+/* ==========================================================================
+   Import Calculator Modal System (Matches Dashboard Glassmorphism Design)
+   ========================================================================== */
+.import-calc-modal-backdrop {
+  position: fixed !important;
+  top: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  background: rgba(15, 23, 42, 0.8) !important;
+  backdrop-filter: blur(12px) !important;
+  -webkit-backdrop-filter: blur(12px) !important;
+  z-index: 99999 !important;
+  display: flex !important;
+  justify-content: center !important;
+  align-items: center !important;
+  padding: 24px !important;
+}
+
+.import-calc-modal-dialog {
+  background: rgba(30, 41, 59, 0.95) !important;
+  backdrop-filter: blur(24px) !important;
+  -webkit-backdrop-filter: blur(24px) !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  box-shadow: 0 25px 60px rgba(0, 0, 0, 0.6) !important;
+  border-radius: 16px !important;
+  color: #f8fafc !important;
+  width: 100% !important;
+  max-width: 1250px !important;
+  max-height: 92vh !important;
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
+}
+
+:root.light .import-calc-modal-dialog {
+  background: rgba(255, 255, 255, 0.95) !important;
+  border: 1px solid rgba(0, 0, 0, 0.1) !important;
+  box-shadow: 0 25px 60px rgba(0, 0, 0, 0.12) !important;
+  color: #0f172a !important;
+}
+
+.import-calc-modal-dialog h1,
+.import-calc-modal-dialog h2,
+.import-calc-modal-dialog h3,
+.import-calc-modal-dialog h4 {
+  color: #f8fafc !important;
+}
+
+:root.light .import-calc-modal-dialog h1,
+:root.light .import-calc-modal-dialog h2,
+:root.light .import-calc-modal-dialog h3,
+:root.light .import-calc-modal-dialog h4 {
+  color: #0f172a !important;
+}
+
+.import-calc-modal-dialog label {
+  color: #94a3b8 !important;
+  font-weight: 500 !important;
+  font-size: 12px !important;
+}
+
+:root.light .import-calc-modal-dialog label {
+  color: #64748b !important;
+}
+
+.import-calc-modal-dialog .form-control,
+.import-calc-modal-dialog input,
+.import-calc-modal-dialog select,
+.import-calc-modal-dialog textarea {
+  background: rgba(15, 23, 42, 0.75) !important;
+  color: #f8fafc !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  border-radius: 8px !important;
+  font-size: 13px !important;
+}
+
+:root.light .import-calc-modal-dialog .form-control,
+:root.light .import-calc-modal-dialog input,
+:root.light .import-calc-modal-dialog select,
+:root.light .import-calc-modal-dialog textarea {
+  background: #ffffff !important;
+  color: #0f172a !important;
+  border: 1px solid #cbd5e1 !important;
+}
+
+.import-calc-modal-dialog select option {
+  background-color: #0f172a !important;
+  color: #f8fafc !important;
+  padding: 8px !important;
+}
+
+:root.light .import-calc-modal-dialog select option {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  padding: 8px !important;
+}
+
+.import-calc-modal-dialog .calc-box,
+.import-calc-modal-dialog .inner-card {
+  background: rgba(255, 255, 255, 0.03) !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  border-radius: 10px !important;
+  color: #f8fafc !important;
+}
+
+:root.light .import-calc-modal-dialog .calc-box,
+:root.light .import-calc-modal-dialog .inner-card {
+  background: rgba(0, 0, 0, 0.02) !important;
+  border: 1px solid rgba(0, 0, 0, 0.08) !important;
+  border-radius: 10px !important;
+  color: #0f172a !important;
+}
+
+
+@media print {
+  body > *:not(.print-modal-overlay) {
+    display: none !important;
+  }
+  .print-modal-overlay {
+    position: static !important;
+    background: none !important;
+    backdrop-filter: none !important;
+    display: block !important;
+    padding: 0 !important;
+  }
+  #printable-quote {
+    box-shadow: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+}
+
+/* Mobile Layout Fixes */
+.mobile-topbar {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 24px;
+  background: var(--bg-sidebar);
+  border-bottom: var(--glass-border);
+  position: sticky;
+  top: 0;
+  z-index: 1000;
+  backdrop-filter: blur(20px);
+}
+
+.mobile-menu-btn {
+  background: transparent;
+  border: none;
+  color: var(--text-primary);
+  font-size: 24px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+}
+
+@media (max-width: 1024px) {
+  .app-container {
+    flex-direction: column;
+  }
+  
+  .mobile-topbar {
+    display: flex;
+  }
+  
+  .sidebar {
+    position: fixed;
+    top: 0;
+    left: -100%;
+    width: 280px;
+    height: 100vh;
+    z-index: 1100;
+    transition: left 0.3s ease;
+    overflow-y: auto;
+    box-shadow: 10px 0 30px rgba(0,0,0,0.5);
+  }
+  
+  .sidebar.open {
+    left: 0;
+  }
+  
+  .main-content {
+    padding: 16px 20px;
+    width: 100%;
+    box-sizing: border-box;
+  }
+}
+
+.mobile-overlay {
+  display: none;
+}
+
+@media (max-width: 1024px) {
+  .mobile-overlay.open {
+    display: block;
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    background: rgba(0,0,0,0.5);
+    z-index: 1050;
+    backdrop-filter: blur(4px);
+  }
 }

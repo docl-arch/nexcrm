@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import axios from 'axios';
 import { 
   Calculator, 
@@ -31,12 +32,19 @@ import {
   FileSpreadsheet,
   Layers,
   ShieldCheck,
-  Tag
+  Tag,
+  User,
+  ShoppingBag,
+  ExternalLink
 } from 'lucide-react';
 
 interface Manufacturer {
   id: string;
   name: string;
+  contact_person?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  address?: string | null;
 }
 
 interface Product {
@@ -44,18 +52,29 @@ interface Product {
   sku: string;
   name: string;
   cost: number;
-  hs_code?: string;
+  hs_code?: string | null;
 }
 
 interface Customer {
   id: string;
-  company_name?: string;
-  contact_person: string;
+  company_name?: string | null;
+  contact_person?: string | null;
+  first_name?: string | null;
+  last_name?: string | null;
+  customer_number?: string | null;
+  city?: string | null;
+  type?: string | null;
 }
 
 interface SalesOrder {
   id: string;
-  invoice_number?: string;
+  invoice_number?: string | null;
+  order_date: string;
+  totalAmount?: number;
+  customer?: {
+    company_name?: string | null;
+    contact_person?: string | null;
+  } | null;
 }
 
 interface PackageItem {
@@ -133,6 +152,8 @@ export default function ImportCalculator() {
   const [manufacturers, setManufacturers] = useState<Manufacturer[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
+  const [salesOrders, setSalesOrders] = useState<SalesOrder[]>([]);
+  const [availableCarriers, setAvailableCarriers] = useState<string[]>([]);
   const [stats, setStats] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
@@ -153,6 +174,7 @@ export default function ImportCalculator() {
   const [status, setStatus] = useState('Angebot');
   const [manufacturerId, setManufacturerId] = useState('');
   const [carrierName, setCarrierName] = useState('');
+  const [isCustomCarrier, setIsCustomCarrier] = useState(false);
   const [customerId, setCustomerId] = useState('');
   const [salesOrderId, setSalesOrderId] = useState('');
 
@@ -198,19 +220,49 @@ export default function ImportCalculator() {
   const fetchData = async () => {
     try {
       setLoading(true);
-      const [shipmentsRes, statsRes, mfRes, prodRes, custRes] = await Promise.all([
+      const [shipmentsRes, statsRes, mfRes, prodRes, custRes, setRes, salesRes] = await Promise.all([
         axios.get('/api/import-shipments'),
         axios.get('/api/import-shipments/stats/summary'),
         axios.get('/api/manufacturers'),
         axios.get('/api/products'),
-        axios.get('/api/customers')
+        axios.get('/api/customers'),
+        axios.get('/api/settings').catch(() => ({ data: {} })),
+        axios.get('/api/sales').catch(() => ({ data: [] }))
       ]);
 
-      setShipments(shipmentsRes.data || []);
+      const loadedShipments = shipmentsRes.data || [];
+      setShipments(loadedShipments);
       setStats(statsRes.data || null);
       setManufacturers(mfRes.data || []);
       setProducts(prodRes.data || []);
       setCustomers(custRes.data || []);
+      setSalesOrders(salesRes.data || []);
+
+      // Build Carriers list from settings & existing shipments
+      const defaultCarriers = [
+        'Dachser / Trans-Eurasia Rail',
+        'DHL Global Forwarding',
+        'Clearfreight',
+        'Mainfreight',
+        'DB Schenker',
+        'Kühne + Nagel',
+        'DSV Panalpina',
+        'FedEx Trade Networks',
+        'DDP'
+      ];
+
+      if (typeof setRes.data?.speditionen === 'string') {
+        const fromSettings = setRes.data.speditionen.split(',').map((s: string) => s.trim()).filter(Boolean);
+        defaultCarriers.push(...fromSettings);
+      }
+
+      loadedShipments.forEach((s: any) => {
+        if (s.carrier_name && !defaultCarriers.includes(s.carrier_name)) {
+          defaultCarriers.push(s.carrier_name);
+        }
+      });
+
+      setAvailableCarriers(Array.from(new Set(defaultCarriers)));
     } catch (err) {
       console.error('Error fetching import calculator data:', err);
     } finally {
@@ -234,7 +286,8 @@ export default function ImportCalculator() {
     setShipmentDate(new Date().toISOString().split('T')[0]);
     setStatus('Angebot');
     setManufacturerId(manufacturers[0]?.id || '');
-    setCarrierName('Dachser Logistics');
+    setCarrierName(availableCarriers[0] || 'Dachser / Trans-Eurasia Rail');
+    setIsCustomCarrier(false);
     setCustomerId('');
     setSalesOrderId('');
 
@@ -317,7 +370,12 @@ export default function ImportCalculator() {
     setShipmentDate(shipment.shipment_date ? new Date(shipment.shipment_date).toISOString().split('T')[0] : '');
     setStatus(shipment.status || 'Angebot');
     setManufacturerId(shipment.manufacturer_id || '');
-    setCarrierName(shipment.carrier_name || '');
+    
+    // Check carrier
+    const cName = shipment.carrier_name || '';
+    setCarrierName(cName);
+    setIsCustomCarrier(Boolean(cName && !availableCarriers.includes(cName)));
+
     setCustomerId(shipment.customer_id || '');
     setSalesOrderId(shipment.sales_order_id || '');
 
@@ -671,6 +729,10 @@ export default function ImportCalculator() {
         if (prod) {
           cur.item_name = prod.name;
           cur.hs_code = prod.hs_code || cur.hs_code;
+          if (prod.cost > 0 && cur.unit_price === 0) {
+            cur.unit_price = prod.cost;
+            cur.total_price = cur.quantity * prod.cost;
+          }
         }
       }
       next[index] = cur;
@@ -733,13 +795,13 @@ export default function ImportCalculator() {
           position: 'fixed',
           top: '20px',
           right: '20px',
-          zIndex: 9999,
+          zIndex: 999999,
           padding: '12px 20px',
           borderRadius: '8px',
           background: notification.type === 'success' ? '#10b981' : '#ef4444',
           color: '#ffffff',
           fontWeight: 600,
-          boxShadow: '0 8px 24px rgba(0,0,0,0.2)',
+          boxShadow: '0 8px 24px rgba(0,0,0,0.3)',
           display: 'flex',
           alignItems: 'center',
           gap: '8px'
@@ -793,7 +855,7 @@ export default function ImportCalculator() {
       {/* Metrics Row */}
       {stats && (
         <div className="grid-3" style={{ gridTemplateColumns: 'repeat(4, 1fr)', gap: '16px', marginBottom: '24px' }}>
-          <div className="card" style={{ padding: '18px' }}>
+          <div className="glass-panel" style={{ padding: '18px' }}>
             <div style={{ fontSize: '11px', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
               Offene Importsendungen
             </div>
@@ -802,7 +864,7 @@ export default function ImportCalculator() {
             </div>
           </div>
 
-          <div className="card" style={{ padding: '18px' }}>
+          <div className="glass-panel" style={{ padding: '18px' }}>
             <div style={{ fontSize: '11px', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
               Summe Landed Cost (Laufender Monat)
             </div>
@@ -811,7 +873,7 @@ export default function ImportCalculator() {
             </div>
           </div>
 
-          <div className="card" style={{ padding: '18px' }}>
+          <div className="glass-panel" style={{ padding: '18px' }}>
             <div style={{ fontSize: '11px', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
               Ø Aufschlag je Lieferant
             </div>
@@ -824,7 +886,7 @@ export default function ImportCalculator() {
             </div>
           </div>
 
-          <div className="card" style={{ padding: '18px' }}>
+          <div className="glass-panel" style={{ padding: '18px' }}>
             <div style={{ fontSize: '11px', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
               Ø Aufschlag je Spediteur
             </div>
@@ -840,7 +902,7 @@ export default function ImportCalculator() {
       )}
 
       {/* Filter Bar */}
-      <div className="card" style={{ padding: '14px 18px', marginBottom: '20px', display: 'flex', gap: '16px', alignItems: 'center', flexWrap: 'wrap' }}>
+      <div className="glass-panel" style={{ padding: '14px 18px', marginBottom: '20px', display: 'flex', gap: '16px', alignItems: 'center', flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1, minWidth: '220px' }}>
           <Search size={18} style={{ color: 'var(--text-secondary)' }} />
           <input 
@@ -888,7 +950,7 @@ export default function ImportCalculator() {
       </div>
 
       {/* Shipments Table */}
-      <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+      <div className="glass-panel" style={{ padding: 0, overflow: 'hidden' }}>
         <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <h2 style={{ fontSize: '16px', fontWeight: 600 }}>Gespeicherte Importsendungen ({filteredShipments.length})</h2>
         </div>
@@ -1064,42 +1126,20 @@ export default function ImportCalculator() {
         )}
       </div>
 
-      {/* MODAL: Import Calculator & Comparison View */}
-      {isModalOpen && (
-        <div style={{
-          position: 'fixed',
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          backgroundColor: 'rgba(0, 0, 0, 0.75)',
-          backdropFilter: 'blur(5px)',
-          zIndex: 1000,
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          padding: '20px'
-        }}>
-          <div style={{
-            background: 'var(--card-bg, #1e293b)',
-            border: '1px solid var(--border-color)',
-            borderRadius: '14px',
-            width: '100%',
-            maxWidth: '1200px',
-            maxHeight: '92vh',
-            display: 'flex',
-            flexDirection: 'column',
-            boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)',
-            overflow: 'hidden'
-          }}>
+      {/* =========================================================================
+          MODAL: Import Calculator & Comparison View (Dashboard Design System)
+          ========================================================================= */}
+      {isModalOpen && createPortal(
+        <div className="import-calc-modal-backdrop">
+          <div className="import-calc-modal-dialog">
             {/* Modal Header */}
             <div style={{
-              padding: '16px 24px',
+              padding: '18px 24px',
               borderBottom: '1px solid var(--border-color)',
               display: 'flex',
               justifyContent: 'space-between',
               alignItems: 'center',
-              background: 'rgba(255,255,255,0.02)'
+              background: 'rgba(255, 255, 255, 0.02)'
             }}>
               <div>
                 <h2 style={{ fontSize: '18px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -1145,7 +1185,7 @@ export default function ImportCalculator() {
 
               <button 
                 onClick={() => setIsModalOpen(false)}
-                style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer' }}
+                style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', padding: '4px' }}
               >
                 <X size={22} />
               </button>
@@ -1157,11 +1197,11 @@ export default function ImportCalculator() {
               {activeTab === 'editor' && (
                 <div>
                   <h3 style={{ fontSize: '15px', fontWeight: 600, marginBottom: '14px', color: 'var(--accent-primary)' }}>
-                    1. Basisdaten der Sendung
+                    1. Basisdaten & Verknüpfungen (Lieferant, Spedition, Kunde)
                   </h3>
                   <div className="grid-3" style={{ gridTemplateColumns: 'repeat(4, 1fr)', gap: '14px', marginBottom: '22px' }}>
                     <div className="form-group">
-                      <label style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>Rechnungs- / Referenz-Nr. *</label>
+                      <label>Rechnungs- / Referenz-Nr. *</label>
                       <input 
                         type="text" 
                         className="form-control"
@@ -1173,7 +1213,7 @@ export default function ImportCalculator() {
                     </div>
 
                     <div className="form-group">
-                      <label style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>Sendungsdatum</label>
+                      <label>Sendungsdatum</label>
                       <input 
                         type="date" 
                         className="form-control"
@@ -1183,7 +1223,7 @@ export default function ImportCalculator() {
                     </div>
 
                     <div className="form-group">
-                      <label style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>Status</label>
+                      <label>Status</label>
                       <select 
                         className="form-control"
                         value={status}
@@ -1198,47 +1238,106 @@ export default function ImportCalculator() {
                       </select>
                     </div>
 
+                    {/* LIEFERANT / HERSTELLER DROPDOWN */}
                     <div className="form-group">
-                      <label style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>Lieferant / Hersteller</label>
+                      <label>Lieferant / Hersteller</label>
                       <select 
                         className="form-control"
                         value={manufacturerId}
                         onChange={e => setManufacturerId(e.target.value)}
                       >
-                        <option value="">— Bitte wählen —</option>
+                        <option value="">— Bitte Lieferant wählen —</option>
                         {manufacturers.map(m => (
-                          <option key={m.id} value={m.id}>{m.name}</option>
+                          <option key={m.id} value={m.id}>
+                            {m.name} {m.contact_person ? `(${m.contact_person.trim()})` : ''}
+                          </option>
                         ))}
                       </select>
                     </div>
 
+                    {/* SPEDITEUR DROPDOWN */}
                     <div className="form-group">
-                      <label style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>Spediteur (Firma)</label>
-                      <input 
-                        type="text" 
-                        className="form-control"
-                        value={carrierName}
-                        onChange={e => setCarrierName(e.target.value)}
-                        placeholder="z.B. Dachser, Schenker..."
-                      />
+                      <label>Spediteur / Frachtführer</label>
+                      {!isCustomCarrier ? (
+                        <select 
+                          className="form-control"
+                          value={carrierName}
+                          onChange={e => {
+                            if (e.target.value === '__custom__') {
+                              setIsCustomCarrier(true);
+                              setCarrierName('');
+                            } else {
+                              setCarrierName(e.target.value);
+                            }
+                          }}
+                        >
+                          <option value="">— Spediteur wählen —</option>
+                          {availableCarriers.map(c => (
+                            <option key={c} value={c}>{c}</option>
+                          ))}
+                          <option value="__custom__">+ Neuer Spediteur (Freitext)...</option>
+                        </select>
+                      ) : (
+                        <div style={{ display: 'flex', gap: '6px' }}>
+                          <input 
+                            type="text" 
+                            className="form-control"
+                            value={carrierName}
+                            onChange={e => setCarrierName(e.target.value)}
+                            placeholder="Spediteur eingeben..."
+                            autoFocus
+                          />
+                          <button 
+                            type="button" 
+                            className="btn btn-secondary" 
+                            onClick={() => setIsCustomCarrier(false)}
+                            style={{ padding: '6px 10px', fontSize: '11px' }}
+                            title="Zurück zur Liste"
+                          >
+                            Liste
+                          </button>
+                        </div>
+                      )}
                     </div>
 
+                    {/* KUNDE DROPDOWN */}
                     <div className="form-group">
-                      <label style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>Optional: Kunde</label>
+                      <label>Optional: Kunde</label>
                       <select 
                         className="form-control"
                         value={customerId}
                         onChange={e => setCustomerId(e.target.value)}
                       >
                         <option value="">— Kein Kunde zugeordnet —</option>
-                        {customers.map(c => (
-                          <option key={c.id} value={c.id}>{c.company_name || c.contact_person}</option>
+                        {customers.map(c => {
+                          const contactName = c.contact_person || [c.first_name, c.last_name].filter(Boolean).join(' ');
+                          const label = `${c.customer_number ? `[${c.customer_number}] ` : ''}${c.company_name ? `${c.company_name} — ` : ''}${contact} ${c.city ? `(${c.city})` : ''} ${c.type === 'active' ? '✓ Kunde' : '(Lead)'}`.replace(/\s+/g, ' ');
+                          return (
+                            <option key={c.id} value={c.id}>{label}</option>
+                          );
+                        })}
+                      </select>
+                    </div>
+
+                    {/* VERKAUFSAUFTRAG / RECHNUNG DROPDOWN */}
+                    <div className="form-group">
+                      <label>Optional: Verkaufsauftrag / Rechnung</label>
+                      <select 
+                        className="form-control"
+                        value={salesOrderId}
+                        onChange={e => setSalesOrderId(e.target.value)}
+                      >
+                        <option value="">— Kein Auftrag verknüpft —</option>
+                        {salesOrders.map(o => (
+                          <option key={o.id} value={o.id}>
+                            {o.invoice_number || `Auftrag #${o.id.slice(0, 8).toUpperCase()}`} ({new Date(o.order_date).toLocaleDateString('de-DE')}) — {o.customer?.company_name || o.customer?.contact_person || 'Kunde'} {o.totalAmount ? `(€ ${o.totalAmount.toFixed(2)})` : ''}
+                          </option>
                         ))}
                       </select>
                     </div>
 
                     <div className="form-group">
-                      <label style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>Abgangsort / Verladehafen</label>
+                      <label>Abgangsort / Verladehafen</label>
                       <input 
                         type="text" 
                         className="form-control"
@@ -1249,7 +1348,7 @@ export default function ImportCalculator() {
                     </div>
 
                     <div className="form-group">
-                      <label style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>Transportart</label>
+                      <label>Transportart</label>
                       <select 
                         className="form-control"
                         value={transportMode}
@@ -1267,7 +1366,7 @@ export default function ImportCalculator() {
                   </h3>
                   <div className="grid-3" style={{ gridTemplateColumns: 'repeat(4, 1fr)', gap: '14px', marginBottom: '22px' }}>
                     <div className="form-group">
-                      <label style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>Gesamter Warenwert</label>
+                      <label>Gesamter Warenwert</label>
                       <div style={{ display: 'flex', gap: '6px' }}>
                         <input 
                           type="number" 
@@ -1289,7 +1388,7 @@ export default function ImportCalculator() {
                     </div>
 
                     <div className="form-group">
-                      <label style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>Wechselkurs (1 EUR = X {currency})</label>
+                      <label>Wechselkurs (1 EUR = X {currency})</label>
                       <input 
                         type="number" 
                         step="0.0001"
@@ -1301,7 +1400,7 @@ export default function ImportCalculator() {
                     </div>
 
                     <div className="form-group">
-                      <label style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>Incoterm</label>
+                      <label>Incoterm</label>
                       <select 
                         className="form-control"
                         value={incoterm}
@@ -1315,7 +1414,7 @@ export default function ImportCalculator() {
                     </div>
 
                     <div className="form-group">
-                      <label style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>Laufzeit (Tage)</label>
+                      <label>Laufzeit (Tage)</label>
                       <input 
                         type="number" 
                         className="form-control"
@@ -1330,7 +1429,7 @@ export default function ImportCalculator() {
                   </h3>
                   <div className="grid-3" style={{ gridTemplateColumns: 'repeat(3, 1fr)', gap: '14px', marginBottom: '22px' }}>
                     <div className="form-group">
-                      <label style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>Kosten Vorlauf China bei EXW (€)</label>
+                      <label>Kosten Vorlauf China bei EXW (€)</label>
                       <input 
                         type="number" 
                         step="0.01"
@@ -1342,7 +1441,7 @@ export default function ImportCalculator() {
                     </div>
 
                     <div className="form-group">
-                      <label style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>Hauptlauf Fracht (€)</label>
+                      <label>Hauptlauf Fracht (€)</label>
                       <input 
                         type="number" 
                         step="0.01"
@@ -1354,7 +1453,7 @@ export default function ImportCalculator() {
                     </div>
 
                     <div className="form-group">
-                      <label style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>Transportversicherung (% auf Warenwert/Fracht)</label>
+                      <label>Transportversicherung (% auf Warenwert/Fracht)</label>
                       <input 
                         type="number" 
                         step="0.05"
@@ -1370,13 +1469,13 @@ export default function ImportCalculator() {
                   </h3>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px', marginBottom: '22px' }}>
                     {/* Box Variant A */}
-                    <div style={{ padding: '16px', borderRadius: '10px', background: 'rgba(59, 130, 246, 0.05)', border: '1px solid rgba(59, 130, 246, 0.2)' }}>
+                    <div className="inner-card" style={{ padding: '16px', background: 'rgba(0, 184, 236, 0.05)', border: '1px solid rgba(0, 184, 236, 0.25)' }}>
                       <h4 style={{ fontSize: '14px', fontWeight: 700, color: 'var(--accent-primary)', marginBottom: '12px' }}>
-                        Variante A: Verzollung NL (Verfahren 42)
+                        Variante A: Verzollung NL (Verfahren 42 mit Fiskalvertretung)
                       </h4>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                         <div>
-                          <label style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>Zollabfertigung NL (€)</label>
+                          <label>Zollabfertigung NL (€)</label>
                           <input 
                             type="number" step="0.01" className="form-control"
                             value={customsClearanceFeeNl}
@@ -1384,7 +1483,7 @@ export default function ImportCalculator() {
                           />
                         </div>
                         <div>
-                          <label style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>Fiskalvertreter-Gebühr NL (€)</label>
+                          <label>Fiskalvertreter-Gebühr NL (€)</label>
                           <input 
                             type="number" step="0.01" className="form-control"
                             value={fiscalRepFeeNl}
@@ -1392,7 +1491,7 @@ export default function ImportCalculator() {
                           />
                         </div>
                         <div>
-                          <label style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>Nachlauf Lkw Rotterdam/NL nach Hilden (€)</label>
+                          <label>Nachlauf Lkw Rotterdam/NL nach Hilden (€)</label>
                           <input 
                             type="number" step="0.01" className="form-control"
                             value={onCarriageNlHilden}
@@ -1400,7 +1499,7 @@ export default function ImportCalculator() {
                           />
                         </div>
                         <div>
-                          <label style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>Sonstige Kosten NL (€)</label>
+                          <label>Sonstige Kosten NL (€)</label>
                           <input 
                             type="number" step="0.01" className="form-control"
                             value={otherCostsNl}
@@ -1411,13 +1510,13 @@ export default function ImportCalculator() {
                     </div>
 
                     {/* Box Variant B */}
-                    <div style={{ padding: '16px', borderRadius: '10px', background: 'rgba(16, 185, 129, 0.05)', border: '1px solid rgba(16, 185, 129, 0.2)' }}>
+                    <div className="inner-card" style={{ padding: '16px', background: 'rgba(16, 185, 129, 0.05)', border: '1px solid rgba(16, 185, 129, 0.25)' }}>
                       <h4 style={{ fontSize: '14px', fontWeight: 700, color: '#10b981', marginBottom: '12px' }}>
                         Variante B: Verzollung Deutschland (mit EUSt)
                       </h4>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                         <div>
-                          <label style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>Zollabfertigung DE (€)</label>
+                          <label>Zollabfertigung DE (€)</label>
                           <input 
                             type="number" step="0.01" className="form-control"
                             value={customsClearanceFeeDe}
@@ -1425,7 +1524,7 @@ export default function ImportCalculator() {
                           />
                         </div>
                         <div>
-                          <label style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>Nachlauf Inlandsbeförderung bis Hilden (€)</label>
+                          <label>Nachlauf Inlandsbeförderung bis Hilden (€)</label>
                           <input 
                             type="number" step="0.01" className="form-control"
                             value={onCarriageDeHilden}
@@ -1434,7 +1533,7 @@ export default function ImportCalculator() {
                         </div>
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
                           <div>
-                            <label style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>Zinssatz % p.a.</label>
+                            <label>Zinssatz % p.a.</label>
                             <input 
                               type="number" step="0.1" className="form-control"
                               value={interestRatePa}
@@ -1442,7 +1541,7 @@ export default function ImportCalculator() {
                             />
                           </div>
                           <div>
-                            <label style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>Tage bis Vorsteuer</label>
+                            <label>Tage bis Vorsteuer</label>
                             <input 
                               type="number" className="form-control"
                               value={vatRefundDays}
@@ -1451,7 +1550,7 @@ export default function ImportCalculator() {
                           </div>
                         </div>
                         <div>
-                          <label style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>Sonstige Kosten DE (€)</label>
+                          <label>Sonstige Kosten DE (€)</label>
                           <input 
                             type="number" step="0.01" className="form-control"
                             value={otherCostsDe}
@@ -1467,7 +1566,7 @@ export default function ImportCalculator() {
                     5. Dokumente & Notizen
                   </h3>
                   <div className="grid-3" style={{ gridTemplateColumns: 'repeat(3, 1fr)', gap: '14px', marginBottom: '14px' }}>
-                    <div style={{ padding: '12px', border: '1px dashed var(--border-color)', borderRadius: '8px', textAlign: 'center' }}>
+                    <div className="inner-card" style={{ padding: '12px', textAlign: 'center' }}>
                       <span style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '6px' }}>Rechnung (PDF / Excel)</span>
                       {invoiceFile ? (
                         <div style={{ fontSize: '11px', color: '#10b981', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
@@ -1478,7 +1577,7 @@ export default function ImportCalculator() {
                       )}
                     </div>
 
-                    <div style={{ padding: '12px', border: '1px dashed var(--border-color)', borderRadius: '8px', textAlign: 'center' }}>
+                    <div className="inner-card" style={{ padding: '12px', textAlign: 'center' }}>
                       <span style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '6px' }}>Packliste (Packing List)</span>
                       {packingListFile ? (
                         <div style={{ fontSize: '11px', color: '#10b981', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
@@ -1489,7 +1588,7 @@ export default function ImportCalculator() {
                       )}
                     </div>
 
-                    <div style={{ padding: '12px', border: '1px dashed var(--border-color)', borderRadius: '8px', textAlign: 'center' }}>
+                    <div className="inner-card" style={{ padding: '12px', textAlign: 'center' }}>
                       <span style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '6px' }}>Spediteursangebot</span>
                       {carrierOfferFile ? (
                         <div style={{ fontSize: '11px', color: '#10b981', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
@@ -1502,7 +1601,7 @@ export default function ImportCalculator() {
                   </div>
 
                   <div>
-                    <label style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>Notizen zur Sendung</label>
+                    <label>Notizen zur Sendung</label>
                     <textarea 
                       className="form-control" 
                       rows={2}
@@ -1597,11 +1696,8 @@ export default function ImportCalculator() {
                   </table>
 
                   {/* Summary Box */}
-                  <div style={{
+                  <div className="inner-card" style={{
                     padding: '14px 18px',
-                    borderRadius: '8px',
-                    background: 'rgba(255,255,255,0.03)',
-                    border: '1px solid var(--border-color)',
                     display: 'flex',
                     justifyContent: 'space-around',
                     textAlign: 'center'
@@ -1646,7 +1742,7 @@ export default function ImportCalculator() {
                   <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', marginBottom: '16px' }}>
                     <thead>
                       <tr style={{ background: 'rgba(255,255,255,0.03)', borderBottom: '1px solid var(--border-color)', color: 'var(--text-secondary)' }}>
-                        <th style={{ padding: '10px' }}>ERP-Artikel (optional)</th>
+                        <th style={{ padding: '10px' }}>ERP-Artikel (Stammdaten)</th>
                         <th style={{ padding: '10px' }}>Bezeichnung / Modell</th>
                         <th style={{ padding: '10px' }}>Menge</th>
                         <th style={{ padding: '10px' }}>Einzelpreis ({currency})</th>
@@ -1664,11 +1760,13 @@ export default function ImportCalculator() {
                               className="form-control"
                               value={it.product_id || ''}
                               onChange={e => handleUpdateItem(idx, 'product_id', e.target.value)}
-                              style={{ width: '180px', fontSize: '12px' }}
+                              style={{ width: '220px', fontSize: '12px' }}
                             >
-                              <option value="">— Kein Link —</option>
+                              <option value="">— Kein ERP-Link / Freier Artikel —</option>
                               {products.map(p => (
-                                <option key={p.id} value={p.id}>{p.name} (SKU: {p.sku})</option>
+                                <option key={p.id} value={p.id}>
+                                  [Art.-Nr. {p.sku}] {p.name} {p.cost > 0 ? `(EK: €${p.cost.toFixed(2)})` : ''}
+                                </option>
                               ))}
                             </select>
                           </td>
@@ -1792,7 +1890,7 @@ export default function ImportCalculator() {
                     }}>
                       <div style={{
                         padding: '14px 18px',
-                        background: 'rgba(59, 130, 246, 0.1)',
+                        background: 'rgba(0, 184, 236, 0.1)',
                         borderBottom: '1px solid var(--border-color)',
                         display: 'flex',
                         justifyContent: 'space-between',
@@ -1801,7 +1899,7 @@ export default function ImportCalculator() {
                         <h4 style={{ fontSize: '15px', fontWeight: 700, color: 'var(--accent-primary)', margin: 0 }}>
                           Variante A: Verzollung NL (Verf. 42)
                         </h4>
-                        <span style={{ fontSize: '11px', padding: '2px 8px', borderRadius: '4px', background: 'rgba(59, 130, 246, 0.2)', color: 'var(--accent-primary)', fontWeight: 600 }}>
+                        <span style={{ fontSize: '11px', padding: '2px 8px', borderRadius: '4px', background: 'rgba(0, 184, 236, 0.2)', color: 'var(--accent-primary)', fontWeight: 600 }}>
                           Liquiditätsschonend
                         </span>
                       </div>
@@ -1977,7 +2075,7 @@ export default function ImportCalculator() {
                   </div>
 
                   {/* Visual Cost Comparison Bar */}
-                  <div style={{ padding: '16px', borderRadius: '10px', background: 'rgba(255,255,255,0.02)', border: '1px solid var(--border-color)', marginBottom: '24px' }}>
+                  <div className="inner-card" style={{ padding: '16px', marginBottom: '24px' }}>
                     <h4 style={{ fontSize: '13px', fontWeight: 600, marginBottom: '10px' }}>Visueller Kostenvergleich</h4>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                       <div>
@@ -1989,7 +2087,7 @@ export default function ImportCalculator() {
                           <div style={{
                             height: '100%',
                             width: `${Math.min(100, (liveCalculation.variant_a.total / Math.max(liveCalculation.variant_a.total, liveCalculation.variant_b.total)) * 100)}%`,
-                            background: 'linear-gradient(90deg, #3b82f6, #60a5fa)',
+                            background: 'linear-gradient(90deg, #00b8ec, #38bdf8)',
                             borderRadius: '7px'
                           }} />
                         </div>
@@ -2049,11 +2147,10 @@ export default function ImportCalculator() {
 
                   {/* Apply Cost Button */}
                   {editingShipment && (
-                    <div style={{
+                    <div className="inner-card" style={{
                       padding: '16px',
-                      borderRadius: '10px',
-                      background: 'rgba(59, 130, 246, 0.08)',
-                      border: '1px solid rgba(59, 130, 246, 0.25)',
+                      background: 'rgba(0, 184, 236, 0.08)',
+                      border: '1px solid rgba(0, 184, 236, 0.25)',
                       display: 'flex',
                       justifyContent: 'space-between',
                       alignItems: 'center'
@@ -2128,7 +2225,8 @@ export default function ImportCalculator() {
               </div>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
