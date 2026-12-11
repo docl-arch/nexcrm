@@ -69,6 +69,8 @@ import quotesRouter from './routes/quotes';
 import expensesRouter from './routes/expenses';
 import mdrRouter from './routes/mdr';
 import importShipmentsRouter from './routes/importShipments';
+import importVkCalculationsRouter from './routes/importVkCalculations';
+import contractModulesRouter from './routes/contractModules';
 
 // Apply Auth Middleware to all API routes
 app.use('/api', authMiddleware);
@@ -89,9 +91,11 @@ app.use('/api/quotes', quotesRouter);
 app.use('/api/settings', settingsRouter);
 app.use('/api/interactions', interactionsRouter);
 app.use('/api/contracts', contractsRouter);
+app.use('/api/contract-modules', contractModulesRouter);
 app.use('/api/expenses', expensesRouter);
 app.use('/api/mdr', mdrRouter);
 app.use('/api/import-shipments', importShipmentsRouter);
+app.use('/api/import-vk-calculations', importVkCalculationsRouter);
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok' });
 });

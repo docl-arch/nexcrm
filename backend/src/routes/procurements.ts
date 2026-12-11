@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { prisma } from '../index';
+import { getTenantId, getTenantFilter } from '../utils/tenant';
 
 const router = Router();
 
@@ -33,7 +34,9 @@ async function getNextOrderId() {
 // Get all procurements
 router.get('/', async (req, res) => {
   try {
+    const tenantId = getTenantId(req);
     const procurements = await prisma.procurement.findMany({
+      where: getTenantFilter(tenantId),
       include: {
         manufacturer: true,
         product: true
@@ -68,8 +71,12 @@ router.post('/', async (req, res) => {
       ci_file, 
       pl_file, 
       payment_file, 
+      logistics_invoice_file,
+      customs_file,
       arrival_date,
-      payment_date
+      payment_date,
+      spedition,
+      tracking_number
     } = req.body;
 
     if (!manufacturer_id || !shipping_method) {
@@ -106,9 +113,14 @@ router.post('/', async (req, res) => {
             ci_file: ci_file || null,
             pl_file: pl_file || null,
             payment_file: payment_file || null,
+            logistics_invoice_file: logistics_invoice_file || null,
+            customs_file: customs_file || null,
             order_date: order_date ? new Date(order_date) : undefined,
             arrival_date: arrival_date ? new Date(arrival_date) : null,
-            payment_date: payment_date ? new Date(payment_date) : null
+            payment_date: payment_date ? new Date(payment_date) : null,
+            spedition: spedition || null,
+            tracking_number: tracking_number || null,
+            tenant_id: req.body.tenant_id || getTenantId(req)
           },
           include: {
             manufacturer: true,
@@ -155,9 +167,14 @@ router.post('/', async (req, res) => {
         ci_file: ci_file || null,
         pl_file: pl_file || null,
         payment_file: payment_file || null,
+        logistics_invoice_file: logistics_invoice_file || null,
+        customs_file: customs_file || null,
         order_date: order_date ? new Date(order_date) : undefined,
         arrival_date: arrival_date ? new Date(arrival_date) : null,
-        payment_date: payment_date ? new Date(payment_date) : null
+        payment_date: payment_date ? new Date(payment_date) : null,
+        spedition: spedition || null,
+        tracking_number: tracking_number || null,
+        tenant_id: req.body.tenant_id || getTenantId(req)
       },
       include: {
         manufacturer: true,
@@ -229,7 +246,7 @@ router.put('/:id/status', async (req, res) => {
 // Update procurement
 router.put('/:id', async (req, res) => {
   try {
-    const { manufacturer_id, product_id, purchase_price, quantity, shipping_method, status, comment, invoice_number, shipping_cost, other_cost, bank_fee, order_date, pi_file, ci_file, pl_file, payment_file, arrival_date, payment_date } = req.body;
+    const { manufacturer_id, product_id, purchase_price, quantity, shipping_method, status, comment, invoice_number, shipping_cost, other_cost, bank_fee, order_date, pi_file, ci_file, pl_file, payment_file, arrival_date, payment_date, spedition, tracking_number, logistics_invoice_file, customs_file } = req.body;
     
     const oldProcurement = await prisma.procurement.findUnique({
       where: { id: req.params.id }
@@ -270,7 +287,11 @@ router.put('/:id', async (req, res) => {
         pl_file: pl_file === undefined ? undefined : (pl_file || null),
         payment_file: payment_file === undefined ? undefined : (payment_file || null),
         arrival_date: arrival_date === undefined ? undefined : (arrival_date ? new Date(arrival_date) : null),
-        payment_date: payment_date === undefined ? undefined : (payment_date ? new Date(payment_date) : null)
+        payment_date: payment_date === undefined ? undefined : (payment_date ? new Date(payment_date) : null),
+        spedition: spedition === undefined ? undefined : (spedition || null),
+        tracking_number: tracking_number === undefined ? undefined : (tracking_number || null),
+        logistics_invoice_file: logistics_invoice_file === undefined ? undefined : (logistics_invoice_file || null),
+        customs_file: customs_file === undefined ? undefined : (customs_file || null)
       },
       include: {
         manufacturer: true,

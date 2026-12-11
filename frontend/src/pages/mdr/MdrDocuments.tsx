@@ -14,6 +14,7 @@ import {
   Package, 
   FolderOpen
 } from 'lucide-react';
+import { DropZone } from '../../components/DropZone';
 
 export default function MdrDocuments() {
   const [documents, setDocuments] = useState<any[]>([]);
@@ -358,16 +359,16 @@ export default function MdrDocuments() {
                 </div>
 
                 <div>
-                  <label style={{ fontSize: '12px', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>Datei auswählen *</label>
-                  <input 
-                    type="file" 
-                    className="form-control" 
-                    onChange={e => setFile(e.target.files?.[0] || null)}
-                    required
+                  <label style={{ fontSize: '12px', color: 'var(--text-secondary)', display: 'block', marginBottom: '8px' }}>Datei auswählen *</label>
+                  <DropZone
+                    variant="area"
+                    accept=".pdf,.docx,.xlsx,.png,.jpg,.jpeg,.zip"
+                    selectedFiles={file}
+                    onClearSelected={() => setFile(null)}
+                    onFilesSelected={files => setFile(files[0] || null)}
+                    label="Dokument hier ablegen oder klicken"
+                    hint="PDF, DOCX, XLSX, PNG, JPG, ZIP (dauerhaft in revisionssicherer Dateiablage)"
                   />
-                  <div style={{ fontSize: '11px', color: 'var(--text-secondary)', marginTop: '4px' }}>
-                    Unterstützte Formate: PDF, DOCX, XLSX, PNG, JPG, ZIP (dauerhaft gespeichert in revisionssicherer Dateiablage)
-                  </div>
                 </div>
               </div>
 

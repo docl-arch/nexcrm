@@ -22,6 +22,7 @@ model User {
   mdrDocuments   MdrDocument[]
   mdrInspections MdrInspection[]
   mdrHistories   MdrHistory[]
+  contracts      Contract[]
 }
 
 model Customer {
@@ -47,6 +48,7 @@ model Customer {
   tax_number      String? // Steuernummer/USt-IdNr
   is_commercial   Boolean  @default(false)
   legal_form      String? // Rechtsform (GmbH, UG, AG, etc)
+  tenant_id       String?  @default("doclaser")
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
@@ -62,11 +64,22 @@ model Customer {
   form_name        String?
   is_organic       Boolean?
   platform         String?
-  lead_status      String?
-  reminder_date    DateTime?
-  contact_date     DateTime?
-  contact_status   String?
-  whatsapp_sent    Boolean       @default(false)
+  planned_purchase     String? // Wann planen Sie die Anschaffung
+  reach_time           String? // Wann erreichbar
+  customer_description String? // Was beschreibt Sie am besten?
+  financing_type       String? // Wie möchten Sie die Anschaffung finanzieren?
+  phone_verified       Boolean? @default(false) // phone_number_verified
+  lead_status          String?
+  reminder_date     DateTime?
+  contact_date      DateTime?
+  contact_status    String?
+  whatsapp_sent     Boolean       @default(false)
+  phone_called      Boolean       @default(false)
+  phone_date        DateTime?
+  onsite_visit      Boolean       @default(false)
+  onsite_visit_date DateTime?
+  appointment_status String?
+  appointment_note   String?
   interactions     Interaction[]
   salesOrders      SalesOrder[]
   cards            Card[]
@@ -99,7 +112,7 @@ model Product {
   category        Category?           @relation(fields: [category_id], references: [id])
   manufacturer_id String?
   manufacturer    Manufacturer?       @relation(fields: [manufacturer_id], references: [id])
-  sku             String              @unique
+  sku             String
   name            String
   description     String?
   scope_of_delivery String?
@@ -108,6 +121,7 @@ model Product {
   stock_quantity  Int                 @default(0)
   image_url       String?
   hs_code         String?
+  tenant_id       String?  @default("doclaser")
   po_items        PurchaseOrderItem[]
   so_items        SalesOrderItem[]
   procurements    Procurement[]
@@ -115,6 +129,7 @@ model Product {
   quote_items     QuoteItem[]
   mdrModels       MdrModel[]
   importShipmentItems ImportShipmentItem[]
+  importVkCalculations ImportVkCalculation[]
 }
 
 model Supplier {
@@ -153,8 +168,12 @@ model SalesOrder {
   order_date          DateTime  @default(now())
   status              String    @default("quote")
   totalAmount         Float     @default(0)
+  down_payment        Float?    @default(0)
   invoice_number      String?   @unique
   invoice_date        DateTime?
+  delivery_note_number String?  @unique
+  delivery_note_date   DateTime?
+  contract_number      String?
   delivery_status     String?   @default("Vorbereitet")
   tracking_number     String?
   shipping_carrier    String?
@@ -170,6 +189,21 @@ model SalesOrder {
   customer_name_override    String?
   customer_address_override String?
   is_gross_prices           Boolean   @default(false)
+  tenant_id       String?  @default("doclaser")
+
+  // Storno & Neuausstellung (GoBD-konform)
+  is_storno                 Boolean   @default(false)
+  original_invoice_id       String?
+  originalOrder             SalesOrder?  @relation("StornoOrderLink", fields: [original_invoice_id], references: [id])
+  stornoOrders              SalesOrder[] @relation("StornoOrderLink")
+  storno_invoice_id         String?
+  storno_number             String?
+  cancellation_reason       String?
+  cancellation_notes        String?
+  cancellation_date         DateTime?
+  reissue_planned           Boolean   @default(false)
+  reissue_planned_date      DateTime?
+  reissued_invoice_id       String?
 
   items          SalesOrderItem[]
   medicalDevices MedicalDevice[]
@@ -191,9 +225,10 @@ model SalesOrderItem {
 }
 
 model Board {
-  id      String   @id @default(uuid())
-  name    String
-  columns Column[]
+  id        String   @id @default(uuid())
+  name      String
+  tenant_id       String?  @default("doclaser")
+  columns   Column[]
 }
 
 model Column {
@@ -240,6 +275,7 @@ model Manufacturer {
   mdrModels       MdrModel[]
   mdrCertificates MdrCertificate[]
   importShipments ImportShipment[]
+  importVkCalculations ImportVkCalculation[]
 }
 
 model Procurement {
@@ -269,6 +305,7 @@ model Procurement {
   tracking_number        String?
   logistics_invoice_file String?
   customs_file           String?
+  tenant_id       String?  @default("doclaser")
 }
 
 model Setting {
@@ -286,8 +323,11 @@ model Contract {
   end_date        DateTime?
   amount          Float     @default(0)
   status          String    @default("Entwurf")
+  assigned_user_id String?
+  assigned_user   User?     @relation(fields: [assigned_user_id], references: [id], onDelete: SetNull)
   file_path       String?
   notes           String?
+  tenant_id       String?  @default("doclaser")
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -302,9 +342,11 @@ model Contract {
   city_kundendaten       String?
   serial_number          String?
   warranty               String?
+  device_condition       String?   @default("neu / unbenutzt")
   rental_duration        String?
   additional_products    String?
   zubehoer_text          String?
+  gifts_json             String?
   included_shots         String?
   company_name_gewerbe   String?
   dob_gewerbe            String?
@@ -328,7 +370,40 @@ model Contract {
   installment_duration   Int?
   down_payment           Float?
   delivery_days          Int?
+  quantity               Int?      @default(1)
+  template_snapshot      String?
+  is_finalized           Boolean   @default(false)
 }
+
+model ContractTemplateModule {
+  id              String   @id
+  code            String   @unique
+  title           String
+  contract_type   String   @default("Ratenkaufvertrag")
+  section         String
+  content         String
+  default_content String
+  is_active       Boolean  @default(true)
+  sort_order      Int      @default(0)
+  version         Int      @default(1)
+  updated_by      String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  versions        ContractTemplateModuleVersion[]
+}
+
+model ContractTemplateModuleVersion {
+  id         String   @id @default(uuid())
+  module_id  String
+  module     ContractTemplateModule @relation(fields: [module_id], references: [id], onDelete: Cascade)
+  version    Int
+  content    String
+  changed_by String?
+  comment    String?
+  createdAt  DateTime @default(now())
+}
+
 
 model Quote {
   id           String      @id @default(uuid())
@@ -341,9 +416,11 @@ model Quote {
   totalAmount  Float       @default(0)
   tax_rate     Float       @default(19)
   notes        String?
+  tenant_id       String?  @default("doclaser")
   createdAt    DateTime    @default(now())
   updatedAt    DateTime    @updatedAt
   items        QuoteItem[]
+  importVkCalculations ImportVkCalculation[]
 }
 
 model QuoteItem {
@@ -370,6 +447,7 @@ model Expense {
   receipt_url  String?
   notes        String?
   status       String   @default("bezahlt")
+  tenant_id       String?  @default("doclaser")
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 }
@@ -597,4 +675,41 @@ model ImportShipmentPackage {
   volume_cbm           Float
   chargeable_weight_kg Float
 }
+
+model ImportVkCalculation {
+  id                   String        @id @default(uuid())
+  name                 String?
+  calc_date            DateTime      @default(now())
+  product_id           String?
+  product              Product?      @relation(fields: [product_id], references: [id], onDelete: SetNull)
+  manufacturer_id      String?
+  manufacturer         Manufacturer? @relation(fields: [manufacturer_id], references: [id], onDelete: SetNull)
+  quote_id             String?
+  quote                Quote?        @relation(fields: [quote_id], references: [id], onDelete: SetNull)
+
+  ek_usd               Float
+  exchange_rate        Float
+  exchange_rate_source String?
+  currency_buffer_pct  Float         @default(3)
+  freight_eur          Float         @default(0)
+  customs_rate_pct     Float         @default(0)
+  other_costs_eur      Float         @default(0)
+  target_margin_pct    Float         @default(40)
+  offered_vk_net_eur   Float?
+  vat_rate_pct         Float         @default(19)
+
+  is_multi_device      Boolean       @default(false)
+  items_json           String?
+
+  einstand_eur         Float         @default(0)
+  vk_netto_eur         Float         @default(0)
+  vk_brutto_eur        Float         @default(0)
+  rohertrag_eur        Float         @default(0)
+
+  notes                String?
+  tenant_id            String?       @default("doclaser")
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+}
+
 

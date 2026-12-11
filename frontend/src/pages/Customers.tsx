@@ -3,6 +3,11 @@ import { createPortal } from 'react-dom';
 import axios from 'axios';
 import { Plus, Search, Mail, Phone, X, Trash2, ArrowUp, ArrowDown, MessageSquare, Edit3, Printer, ExternalLink, Upload, FileText, Package, ShieldCheck, Download } from 'lucide-react';
 import { useTableSort } from '../hooks/useTableSort';
+import { CreateInstallmentContractModal } from '../components/CreateInstallmentContractModal';
+import { openContractPrintWindow } from '../utils/contractPrintRenderer';
+import { getActiveGiftTexts, escapeGiftHtml } from '../utils/contractGifts';
+import { DropZone } from '../components/DropZone';
+import { useTenant } from '../context/TenantContext';
 
 interface Interaction {
   id: string;
@@ -64,6 +69,8 @@ interface Contract {
   guarantor_zip_ort?: string | null;
   guarantor_phone?: string | null;
   guarantor_email?: string | null;
+  template_snapshot?: string | null;
+  is_finalized?: boolean;
 }
 
 interface Customer {
@@ -88,6 +95,7 @@ interface Customer {
 }
 
 const Customers = () => {
+  const { activeTenant } = useTenant();
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -144,6 +152,7 @@ const Customers = () => {
   const [contractTermsKaufvertragAgb, setContractTermsKaufvertragAgb] = useState('');
   const [products, setProducts] = useState<Product[]>([]);
   const [selectedCustomerIds, setSelectedCustomerIds] = useState<string[]>([]);
+  const [isCreateInstallmentModalOpen, setIsCreateInstallmentModalOpen] = useState(false);
 
   useEffect(() => {
     if (selectedCustomer?.id) {
@@ -159,12 +168,23 @@ const Customers = () => {
     fetchCustomers();
     fetchSettings();
     fetchProducts();
+  }, [activeTenant]);
+
+  useEffect(() => {
+    const handleTenantChanged = () => {
+      fetchCustomers();
+      fetchSettings();
+      fetchProducts();
+    };
+    window.addEventListener('tenantChanged', handleTenantChanged);
+    return () => window.removeEventListener('tenantChanged', handleTenantChanged);
   }, []);
 
   const fetchProducts = async () => {
     try {
       const response = await axios.get('/api/products');
-      setProducts(response.data);
+      const sortedProds = (response.data || []).sort((a: any, b: any) => (a.name || '').localeCompare(b.name || '', 'de', { sensitivity: 'base' }));
+      setProducts(sortedProds);
     } catch (error) {
       console.error('Error fetching products', error);
     }
@@ -278,8 +298,7 @@ const Customers = () => {
     }
   };
 
-  const handleUploadFileToContract = async (contract: any, e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
+  const processUploadFileToContract = async (contract: any, files: File[]) => {
     if (files.length === 0) return;
 
     try {
@@ -309,6 +328,11 @@ const Customers = () => {
     }
   };
 
+  const handleUploadFileToContract = async (contract: any, e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    processUploadFileToContract(contract, files);
+  };
+
   const handleDeleteContractFile = async (contract: any, fileIndex: number) => {
     if (!confirm('Möchten Sie dieses Dokument wirklich löschen?')) return;
 
@@ -333,7 +357,14 @@ const Customers = () => {
   };
 
   const handlePrintContract = async (contract: any) => {
-    const c = { ...contract, customer: selectedCustomer };
+    const c = { ...contract, customer: selectedCustomer || contract.customer };
+    
+    // Check if this is a dynamic Ratenkaufvertrag or snapshot contract
+    if (c.contract_type === 'Ratenkaufvertrag' || c.template_snapshot) {
+      await openContractPrintWindow(c);
+      return;
+    }
+
     const printWindow = window.open('', '_blank');
     if (!printWindow) {
       alert('Bitte erlauben Sie Popups für diese Website, um die Druckansicht zu öffnen.');
@@ -344,9 +375,9 @@ const Customers = () => {
     const formattedEndDate = c.contract_type === 'Kaufvertrag' ? '24 Monate nach Zahlungseingang' : (c.end_date ? new Date(c.end_date).toLocaleDateString('de-DE') : 'unbefristet');
     const formattedCreatedDate = new Date(c.createdAt || new Date()).toLocaleDateString('de-DE');
 
-    const monthlyRentFormatted = c.monthly_rent ? c.monthly_rent.toLocaleString('de-DE', { minimumFractionDigits: 2 }) + ',- €' : '_______ €';
-    const depositFormatted = c.deposit ? c.deposit.toLocaleString('de-DE', { minimumFractionDigits: 2 }) + ',- €' : '_______ €';
-    const amountFormatted = c.amount ? c.amount.toLocaleString('de-DE', { minimumFractionDigits: 2 }) + ',- €' : '_______ €';
+    const monthlyRentFormatted = c.monthly_rent ? c.monthly_rent.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ',- €' : '_______ €';
+    const depositFormatted = c.deposit ? c.deposit.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ',- €' : '_______ €';
+    const amountFormatted = c.amount ? c.amount.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ',- €' : '_______ €';
 
     const customerLastName = (c.last_name_gewerbe || c.customer?.last_name || c.customer?.contact_person || '').trim();
     const customerFirstName = (c.first_name_gewerbe || c.customer?.first_name || '').trim();
@@ -370,10 +401,14 @@ const Customers = () => {
     }
     const totalNet = baseAmount + additionalTotal;
 
-    const giftItems: string[] = ((c as any).zubehoer_text || '')
-      .split(/\r?\n/)
-      .map((s: string) => s.trim())
-      .filter(Boolean);
+    const checkboxGifts = getActiveGiftTexts((c as any).gifts_json);
+    const giftItems: string[] = [
+      ...checkboxGifts,
+      ...((c as any).zubehoer_text || '')
+        .split(/\r?\n/)
+        .map((s: string) => s.trim())
+        .filter(Boolean)
+    ];
     if (c.additional_products) {
       try {
         const addProds = JSON.parse(c.additional_products);
@@ -436,7 +471,7 @@ const Customers = () => {
                 <tbody>
                   ${regularProds.map(ap => {
                     const pObj = products.find(p => p.id === ap.productId);
-                    const pName = pObj ? `${pObj.name} (SKU: ${pObj.sku})` : 'Unbekanntes Produkt';
+                    const pName = pObj ? `${pObj.name} (Artikel-Nr.: ${pObj.sku})` : 'Unbekanntes Produkt';
                     const priceVal = ap.price ? `€${ap.price.toFixed(2)}` : '€0.00';
                     return `
                       <tr style="border-bottom: 1px dashed #eee;">
@@ -467,7 +502,7 @@ const Customers = () => {
                 <tbody>
                   ${giftProds.map(ap => {
                     const pObj = products.find(p => p.id === ap.productId);
-                    const pName = pObj ? `${pObj.name} (SKU: ${pObj.sku})` : 'Unbekanntes Produkt';
+                    const pName = pObj ? `${pObj.name} (Artikel-Nr.: ${pObj.sku})` : 'Unbekanntes Produkt';
                     return `
                       <tr style="border-bottom: 1px dashed #eee;">
                         <td style="padding: 6px 0;">${pName}</td>
@@ -487,9 +522,12 @@ const Customers = () => {
       }
     }
 
-    // Freitext "Zubehör, Handstücke, kostenlose Zugaben" ebenfalls als Geschenke auflisten
-    const zugabenLines: string[] = ((c as any).zubehoer_text || '')
-      .split(/\r?\n/).map((s: string) => s.trim()).filter(Boolean);
+    // Aktivierte 10 Geschenke-Checkboxen + Freitext "Zubehör, Handstücke, kostenlose Zugaben" ebenfalls als Geschenke auflisten
+    const zugabenLines: string[] = [
+      ...checkboxGifts,
+      ...((c as any).zubehoer_text || '')
+        .split(/\r?\n/).map((s: string) => s.trim()).filter(Boolean)
+    ];
     if (zugabenLines.length > 0) {
       const zugabenRows = zugabenLines.map(z => `
         <tr style="border-bottom: 1px dashed #eee;">
@@ -1200,15 +1238,15 @@ Der Anspruch aus diesem Bürgschaftsvertrag besteht bis zur vollständigen Erfü
           <div style="margin-top: 30px; margin-bottom: 30px; padding: 15px; border-top: 1px solid #ddd; border-bottom: 1px solid #ddd; font-size: 11pt; text-align: right; max-width: 400px; margin-left: auto;">
             <div style="margin-bottom: 6px; display: flex; justify-content: space-between;">
               <span>Kaufpreis gesamt (Netto):</span>
-              <strong>€${totalNet.toLocaleString('de-DE', { minimumFractionDigits: 2 })}</strong>
+              <strong>€${totalNet.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
             </div>
             <div style="margin-bottom: 6px; display: flex; justify-content: space-between; color: #555;">
               <span>zzgl. 19% MwSt.:</span>
-              <strong>€${vat.toLocaleString('de-DE', { minimumFractionDigits: 2 })}</strong>
+              <strong>€${vat.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
             </div>
             <div style="font-size: 12pt; font-weight: 700; margin-top: 10px; border-top: 1px dashed #eee; padding-top: 10px; display: flex; justify-content: space-between;">
               <span>Gesamtpreis (Brutto):</span>
-              <strong>€${totalGross.toLocaleString('de-DE', { minimumFractionDigits: 2 })}</strong>
+              <strong>€${totalGross.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
             </div>
           </div>
 
@@ -1340,10 +1378,12 @@ Der Anspruch aus diesem Bürgschaftsvertrag besteht bis zur vollständigen Erfü
               <li>Keine Zinsen</li>
             </ul>
 
+            ${giftItems.length > 0 ? `
             <p><strong>Geschenkartikel:</strong><br>
-              ${giftItems.length > 0 ? giftItems.join(', ') : 'Keine'}
+              ${giftItems.map((g, idx) => `${idx + 1}. ${escapeGiftHtml(g)}`).join('<br>')}
             </p>
             <p style="font-size: 8pt; color: #555;">Bemerkung: Geschenkartikel der Firma Doc Laser GmbH sind von der Gewährleistungspflicht sowie von der Garantie ausgeschlossen...</p>
+            ` : ''}
             <p>Die bestellte Ware wird auftragsbezogen nach Kundenwunsch hergestellt.<br>
             <strong style="color: red;">Der Kunde bestätigt mit seiner Unterschrift, dass er gewerblicher Käufer ist.</strong><br>
             <strong>Gewerbe (Kunde): ${c.customer?.company_name || 'Privat'}</strong></p>
@@ -1717,7 +1757,8 @@ Der Anspruch aus diesem Bürgschaftsvertrag besteht bis zur vollständigen Erfü
         leitweg_id: leitwegId || undefined,
         is_commercial: isCommercial,
         legal_form: legalForm || undefined,
-        type
+        type,
+        tenant_id: activeTenant
       });
 
       // Reset form and reload
@@ -1738,9 +1779,10 @@ Der Anspruch aus diesem Bürgschaftsvertrag besteht bis zur vollständigen Erfü
       setType('active');
       setIsModalOpen(false);
       fetchCustomers();
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error creating customer', error);
-      alert('Fehler beim Erstellen des Kunden.');
+      const msg = error.response?.data?.error || 'Fehler beim Erstellen des Kunden.';
+      alert(`Fehler beim Erstellen des Kunden: ${msg}`);
     }
   };
 
@@ -2360,9 +2402,28 @@ Der Anspruch aus diesem Bürgschaftsvertrag besteht bis zur vollständigen Erfü
             ) : activeDetailTab === 'contracts' ? (
               /* Contracts Tab Content */
               <div>
-                <h3 style={{ fontSize: '16px', marginBottom: '16px', borderBottom: '1px solid var(--border-color)', paddingBottom: '8px' }}>
-                  Verträge dieses Kunden
-                </h3>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', borderBottom: '1px solid var(--border-color)', paddingBottom: '10px' }}>
+                  <h3 style={{ fontSize: '16px', margin: 0 }}>
+                    Verträge dieses Kunden
+                  </h3>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => setIsCreateInstallmentModalOpen(true)}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                      padding: '7px 16px',
+                      fontSize: '13px',
+                      fontWeight: 600,
+                      background: 'linear-gradient(135deg, #00B8EC, #0077b6)',
+                      boxShadow: '0 2px 10px rgba(0, 184, 236, 0.3)'
+                    }}
+                  >
+                    <Plus size={16} /> Vertrag erstellen &rarr; Ratenkaufvertrag
+                  </button>
+                </div>
                 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                   {selectedCustomer.contracts && selectedCustomer.contracts.length > 0 ? (
@@ -2401,19 +2462,20 @@ Der Anspruch aus diesem Bürgschaftsvertrag besteht bis zur vollständigen Erfü
                                 <Printer size={14} /> PDF / Drucken
                               </button>
                               
-                              <label 
-                                className="btn btn-secondary" 
-                                style={{ padding: '6px 12px', fontSize: '12px', display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer', margin: 0 }}
+                              <DropZone
+                                variant="button"
+                                accept="application/pdf,image/*,.doc,.docx"
+                                multiple
+                                onFilesSelected={(files) => processUploadFileToContract(contract, files)}
                               >
-                                <Upload size={14} /> Dokument hochladen
-                                <input 
-                                  type="file" 
-                                  accept="application/pdf,image/*,.doc,.docx"
-                                  multiple
-                                  style={{ display: 'none' }}
-                                  onChange={(e) => handleUploadFileToContract(contract, e)} 
-                                />
-                              </label>
+                                <span 
+                                  className="btn btn-secondary" 
+                                  style={{ padding: '6px 12px', fontSize: '12px', display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer', margin: 0 }}
+                                  title="Dokument hochladen (oder hierher ziehen)"
+                                >
+                                  <Upload size={14} /> Dokument hochladen
+                                </span>
+                              </DropZone>
                             </div>
                           </div>
 
@@ -2568,6 +2630,19 @@ Der Anspruch aus diesem Bürgschaftsvertrag besteht bis zur vollständigen Erfü
           </div>
         </div>,
         document.body
+      )}
+
+      {isCreateInstallmentModalOpen && selectedCustomer && (
+        <CreateInstallmentContractModal
+          isOpen={isCreateInstallmentModalOpen}
+          customer={selectedCustomer}
+          onClose={() => setIsCreateInstallmentModalOpen(false)}
+          onContractCreated={async (newContract) => {
+            if (selectedCustomer) {
+              await refreshSelectedCustomer(selectedCustomer.id);
+            }
+          }}
+        />
       )}
     </div>
   );

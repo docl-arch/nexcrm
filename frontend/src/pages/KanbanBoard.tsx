@@ -183,7 +183,7 @@ const KanbanBoard = () => {
 
   const fetchBoard = async () => {
     try {
-      const res = await axios.get('http://localhost:3001/api/kanban/board');
+      const res = await axios.get('/api/kanban/board');
       setBoard(res.data);
     } catch (e) {
       console.error(e);
@@ -192,7 +192,7 @@ const KanbanBoard = () => {
 
   const fetchCustomers = async () => {
     try {
-      const res = await axios.get('http://localhost:3001/api/customers');
+      const res = await axios.get('/api/customers');
       setCustomers(res.data);
     } catch (e) {
       console.error(e);
@@ -228,7 +228,7 @@ const KanbanBoard = () => {
     if (sourceCol.id !== targetCol.id || activeId !== overId) {
       try {
         // Move the card to the target column
-        await axios.put(`http://localhost:3001/api/kanban/cards/${activeId}`, {
+        await axios.put(`/api/kanban/cards/${activeId}`, {
           column_id: targetCol.id
         });
         fetchBoard(); // Reload board to reflect new sorting and cards
@@ -252,7 +252,7 @@ const KanbanBoard = () => {
 
     setSaving(true);
     try {
-      await axios.post('http://localhost:3001/api/kanban/cards', {
+      await axios.post('/api/kanban/cards', {
         title: cardTitle,
         description: cardDescription,
         column_id: addColId,
@@ -283,7 +283,7 @@ const KanbanBoard = () => {
 
     setSaving(true);
     try {
-      await axios.put(`http://localhost:3001/api/kanban/cards/${selectedCard.id}`, {
+      await axios.put(`/api/kanban/cards/${selectedCard.id}`, {
         title: editTitle,
         description: editDescription,
         related_customer_id: editCustomerId || null,
@@ -305,7 +305,7 @@ const KanbanBoard = () => {
 
     setSaving(true);
     try {
-      await axios.delete(`http://localhost:3001/api/kanban/cards/${selectedCard.id}`);
+      await axios.delete(`/api/kanban/cards/${selectedCard.id}`);
       setIsEditModalOpen(false);
       fetchBoard();
     } catch (e) {

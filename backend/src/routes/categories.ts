@@ -20,11 +20,18 @@ router.get('/', async (req, res) => {
 router.post('/', async (req, res) => {
   try {
     const { name } = req.body;
-    if (!name) {
-      return res.status(400).json({ error: 'Name is required' });
+    const trimmed = (name || '').trim();
+    if (!trimmed) {
+      return res.status(400).json({ error: 'Name ist erforderlich' });
+    }
+    const existing = await prisma.category.findFirst({
+      where: { name: trimmed }
+    });
+    if (existing) {
+      return res.status(400).json({ error: 'Eine Kategorie mit diesem Namen existiert bereits.' });
     }
     const category = await prisma.category.create({
-      data: { name }
+      data: { name: trimmed }
     });
     res.json(category);
   } catch (error) {

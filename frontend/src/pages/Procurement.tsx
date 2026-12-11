@@ -1,9 +1,10 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { Plus, ShoppingCart, Truck, Clipboard, Tag, Trash2, CheckCircle, ArrowRight, Search, ArrowUp, ArrowDown, ShieldCheck, Calculator } from 'lucide-react';
 import { useTableSort } from '../hooks/useTableSort';
+import { DropZone } from '../components/DropZone';
 
 
 // Mehrere Dateien pro Dokumentfeld: als JSON-Array im bestehenden String-Feld gespeichert
@@ -72,6 +73,7 @@ const Procurement = () => {
   const isLogisticsMode = location.pathname.includes('/logistics');
 
   const [activeTab, setActiveTab] = useState<'items' | 'suppliers'>('items');
+  const [logisticsFilter, setLogisticsFilter] = useState<'all' | 'active' | 'completed'>('all');
 
   useEffect(() => {
     if (isLogisticsMode) {
@@ -95,6 +97,22 @@ const Procurement = () => {
 
   // Multi-product state for new orders
   const [procurementItems, setProcurementItems] = useState<Array<{ product_id: string, name: string, quantity: number, purchase_price: number }>>([]);
+
+  // Additional items when editing an existing order
+  const [additionalProcurementItems, setAdditionalProcurementItems] = useState<Array<{ product_id: string, name: string, quantity: number, purchase_price: number }>>([]);
+  const [newAddProductId, setNewAddProductId] = useState('');
+  const [newAddPurchasePrice, setNewAddPurchasePrice] = useState('');
+  const [newAddQuantity, setNewAddQuantity] = useState('1');
+
+  // Quick add product to existing order from table
+  const [isAddProductModalOpen, setIsAddProductModalOpen] = useState(false);
+  const [targetOrderForAdd, setTargetOrderForAdd] = useState<ProcurementItem | null>(null);
+  const [quickAddProductId, setQuickAddProductId] = useState('');
+  const [quickAddPurchasePrice, setQuickAddPurchasePrice] = useState('');
+  const [quickAddQuantity, setQuickAddQuantity] = useState('1');
+  const [quickAddStagedItems, setQuickAddStagedItems] = useState<Array<{ product_id: string, name: string, quantity: number, purchase_price: number }>>([]);
+  const [isSavingQuickAdd, setIsSavingQuickAdd] = useState(false);
+
   const [availableShippingMethods, setAvailableShippingMethods] = useState<string[]>(['Standard Versand', 'Express Luftfracht', 'Seefracht (LCL)', 'FedEx / DHL Express']);
   const [availableSpeditionen, setAvailableSpeditionen] = useState<string[]>([]);
   const [shippingMethod, setShippingMethod] = useState('Standard Versand');
@@ -136,10 +154,19 @@ const Procurement = () => {
   const [supplierPhone, setSupplierPhone] = useState('');
   const [supplierAddress, setSupplierAddress] = useState('');
 
-  // Filter products by selected supplier/manufacturer
+  // Filter products by selected supplier/manufacturer (sorted alphabetically)
   const filteredProducts = selectedManufacturerId
-    ? products.filter(p => p.manufacturer_id === selectedManufacturerId || p.manufacturer?.id === selectedManufacturerId)
+    ? products
+        .filter(p => p.manufacturer_id === selectedManufacturerId || p.manufacturer?.id === selectedManufacturerId)
+        .sort((a, b) => (a.name || '').localeCompare(b.name || '', 'de', { sensitivity: 'base' }))
     : [];
+
+  // Filter products for quick add modal
+  const targetOrderFilteredProducts = targetOrderForAdd?.manufacturer_id
+    ? products
+        .filter(p => p.manufacturer_id === targetOrderForAdd.manufacturer_id || p.manufacturer?.id === targetOrderForAdd.manufacturer_id)
+        .sort((a, b) => (a.name || '').localeCompare(b.name || '', 'de', { sensitivity: 'base' }))
+    : products.slice().sort((a, b) => (a.name || '').localeCompare(b.name || '', 'de', { sensitivity: 'base' }));
 
   useEffect(() => {
     fetchData();
@@ -156,7 +183,8 @@ const Procurement = () => {
       ]);
       setProcurements(procRes.data);
       setManufacturers(manRes.data);
-      setProducts(prodRes.data);
+      const sortedProds = (prodRes.data || []).sort((a: any, b: any) => (a.name || '').localeCompare(b.name || '', 'de', { sensitivity: 'base' }));
+      setProducts(sortedProds);
       
       if (typeof setRes.data.shipping_methods === 'string') {
         const methods = setRes.data.shipping_methods.split(',').filter((m: string) => m.trim() !== '');
@@ -197,10 +225,24 @@ const Procurement = () => {
       return;
     }
 
-    // Validation for new (batch) versus edit (single)
-    if (!editingProcurement && procurementItems.length === 0) {
-      alert('Bitte fügen Sie mindestens ein Produkt zu Ihrer Bestellung hinzu.');
-      return;
+    // Validation for new (batch) versus edit (single + optional additions)
+    let itemsToCreate = [...procurementItems];
+    if (!editingProcurement) {
+      if (selectedProductId && quantity && purchasePrice) {
+        const prod = products.find(p => p.id === selectedProductId);
+        if (prod && !itemsToCreate.some(it => it.product_id === selectedProductId)) {
+          itemsToCreate.push({
+            product_id: selectedProductId,
+            name: prod.name,
+            quantity: parseInt(quantity) || 1,
+            purchase_price: parseFloat(purchasePrice) || 0
+          });
+        }
+      }
+      if (itemsToCreate.length === 0) {
+        alert('Bitte fügen Sie mindestens ein Produkt zu Ihrer Bestellung hinzu.');
+        return;
+      }
     }
     if (editingProcurement && (!selectedProductId || !purchasePrice || !quantity)) {
       alert('Bitte wählen Sie ein Produkt aus und geben Sie Menge/Preis an.');
@@ -234,12 +276,52 @@ const Procurement = () => {
       payload.purchase_price = parseFloat(purchasePrice);
       payload.quantity = parseInt(quantity);
     } else {
-      payload.items = procurementItems;
+      payload.items = itemsToCreate;
     }
 
     try {
       if (editingProcurement) {
         await axios.put(`/api/procurements/${editingProcurement.id}`, payload);
+
+        // Also add any additional items staged for this existing order
+        const itemsToAppend = [...additionalProcurementItems];
+        if (newAddProductId && newAddQuantity && newAddPurchasePrice) {
+          const prod = products.find(p => p.id === newAddProductId);
+          if (prod && !itemsToAppend.some(it => it.product_id === newAddProductId)) {
+            itemsToAppend.push({
+              product_id: newAddProductId,
+              name: prod.name,
+              quantity: parseInt(newAddQuantity) || 1,
+              purchase_price: parseFloat(newAddPurchasePrice) || 0
+            });
+          }
+        }
+
+        if (itemsToAppend.length > 0) {
+          await axios.post('/api/procurements', {
+            order_id: editingProcurement.order_id,
+            manufacturer_id: selectedManufacturerId,
+            shipping_method: shippingMethod,
+            status: procurementStatus,
+            comment: comment || null,
+            order_date: orderDate,
+            arrival_date: arrivalDate || null,
+            payment_date: paymentDate || null,
+            invoice_number: invoiceNumber || null,
+            shipping_cost: 0,
+            other_cost: 0,
+            bank_fee: 0,
+            pi_file: piFile,
+            ci_file: ciFile,
+            pl_file: plFile,
+            payment_file: paymentFile,
+            spedition: spedition,
+            tracking_number: trackingNumber,
+            logistics_invoice_file: logisticsInvoiceFile,
+            customs_file: customsFile,
+            items: itemsToAppend
+          });
+        }
       } else {
         await axios.post('/api/procurements', payload);
       }
@@ -286,6 +368,162 @@ const Procurement = () => {
     setProcurementItems(procurementItems.filter((_, i) => i !== index));
   };
 
+  // Add item when editing an existing procurement
+  const addItemToEditProcurement = () => {
+    if (!newAddProductId || !newAddQuantity || !newAddPurchasePrice) {
+      alert('Bitte wählen Sie ein Produkt aus und geben Sie Menge und Einkaufspreis an.');
+      return;
+    }
+    const product = products.find(p => p.id === newAddProductId);
+    if (!product) return;
+
+    if (newAddProductId === selectedProductId) {
+      alert('Dieses Produkt ist bereits als Position in diesem Formular ausgewählt.');
+      return;
+    }
+    if (additionalProcurementItems.some(it => it.product_id === newAddProductId)) {
+      alert('Dieses Produkt wurde bereits zur Liste hinzugefügt.');
+      return;
+    }
+
+    setAdditionalProcurementItems([
+      ...additionalProcurementItems,
+      {
+        product_id: newAddProductId,
+        name: product.name,
+        quantity: parseInt(newAddQuantity) || 1,
+        purchase_price: parseFloat(newAddPurchasePrice) || 0
+      }
+    ]);
+
+    setNewAddProductId('');
+    setNewAddPurchasePrice('');
+    setNewAddQuantity('1');
+  };
+
+  const removeAdditionalItemFromProcurement = (index: number) => {
+    setAdditionalProcurementItems(additionalProcurementItems.filter((_, i) => i !== index));
+  };
+
+  const handleNewAddProductChange = (prodId: string) => {
+    setNewAddProductId(prodId);
+    const prod = products.find(p => p.id === prodId);
+    if (prod) {
+      setNewAddPurchasePrice(prod.cost ? prod.cost.toString() : '');
+    } else {
+      setNewAddPurchasePrice('');
+    }
+  };
+
+  // Quick add product to existing order from table
+  const handleOpenAddProductToOrder = (item: ProcurementItem) => {
+    setTargetOrderForAdd(item);
+    setQuickAddProductId('');
+    setQuickAddPurchasePrice('');
+    setQuickAddQuantity('1');
+    setQuickAddStagedItems([]);
+    setIsAddProductModalOpen(true);
+  };
+
+  const handleQuickAddProductChange = (prodId: string) => {
+    setQuickAddProductId(prodId);
+    const prod = products.find(p => p.id === prodId);
+    if (prod) {
+      setQuickAddPurchasePrice(prod.cost ? prod.cost.toString() : '');
+    } else {
+      setQuickAddPurchasePrice('');
+    }
+  };
+
+  const addStagedItemToQuickAdd = () => {
+    if (!quickAddProductId || !quickAddQuantity || !quickAddPurchasePrice) {
+      alert('Bitte wählen Sie ein Produkt aus und geben Sie Menge und Preis an.');
+      return;
+    }
+    const prod = products.find(p => p.id === quickAddProductId);
+    if (!prod) return;
+    if (quickAddStagedItems.some(it => it.product_id === quickAddProductId)) {
+      alert('Dieses Produkt wurde bereits zur Liste hinzugefügt.');
+      return;
+    }
+    setQuickAddStagedItems([
+      ...quickAddStagedItems,
+      {
+        product_id: quickAddProductId,
+        name: prod.name,
+        quantity: parseInt(quickAddQuantity) || 1,
+        purchase_price: parseFloat(quickAddPurchasePrice) || 0
+      }
+    ]);
+    setQuickAddProductId('');
+    setQuickAddPurchasePrice('');
+    setQuickAddQuantity('1');
+  };
+
+  const removeStagedItemFromQuickAdd = (index: number) => {
+    setQuickAddStagedItems(quickAddStagedItems.filter((_, i) => i !== index));
+  };
+
+  const handleSaveQuickAdd = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!targetOrderForAdd) return;
+
+    let itemsToAdd = [...quickAddStagedItems];
+    if (quickAddProductId && quickAddQuantity && quickAddPurchasePrice) {
+      const prod = products.find(p => p.id === quickAddProductId);
+      if (prod && !itemsToAdd.some(it => it.product_id === quickAddProductId)) {
+        itemsToAdd.push({
+          product_id: quickAddProductId,
+          name: prod.name,
+          quantity: parseInt(quickAddQuantity) || 1,
+          purchase_price: parseFloat(quickAddPurchasePrice) || 0
+        });
+      }
+    }
+
+    if (itemsToAdd.length === 0) {
+      alert('Bitte wählen Sie mindestens ein Produkt aus und geben Sie Menge und Preis an.');
+      return;
+    }
+
+    setIsSavingQuickAdd(true);
+    try {
+      await axios.post('/api/procurements', {
+        order_id: targetOrderForAdd.order_id,
+        manufacturer_id: targetOrderForAdd.manufacturer_id,
+        shipping_method: targetOrderForAdd.shipping_method || 'Standard Versand',
+        status: targetOrderForAdd.status || 'Bestellt',
+        comment: targetOrderForAdd.comment || null,
+        order_date: targetOrderForAdd.order_date,
+        arrival_date: targetOrderForAdd.arrival_date || null,
+        payment_date: targetOrderForAdd.payment_date || null,
+        invoice_number: targetOrderForAdd.invoice_number || null,
+        shipping_cost: 0,
+        other_cost: 0,
+        bank_fee: 0,
+        pi_file: targetOrderForAdd.pi_file || null,
+        ci_file: targetOrderForAdd.ci_file || null,
+        pl_file: targetOrderForAdd.pl_file || null,
+        payment_file: targetOrderForAdd.payment_file || null,
+        spedition: targetOrderForAdd.spedition || null,
+        tracking_number: targetOrderForAdd.tracking_number || null,
+        logistics_invoice_file: targetOrderForAdd.logistics_invoice_file || null,
+        customs_file: targetOrderForAdd.customs_file || null,
+        items: itemsToAdd
+      });
+
+      setIsAddProductModalOpen(false);
+      setTargetOrderForAdd(null);
+      setQuickAddStagedItems([]);
+      fetchData();
+    } catch (err: any) {
+      console.error('Error adding products to order', err);
+      alert(err.response?.data?.error || 'Fehler beim Hinzufügen der Produkte zur Bestellung.');
+    } finally {
+      setIsSavingQuickAdd(false);
+    }
+  };
+
   const fileSetters: Record<string, [React.Dispatch<React.SetStateAction<string | null>>, (b: boolean) => void]> = {
     pi: [setPiFile, setUploadingPi],
     ci: [setCiFile, setUploadingCi],
@@ -295,7 +533,7 @@ const Procurement = () => {
     customs: [setCustomsFile, setUploadingCustoms],
   };
 
-  const handleFileUpload = async (files: FileList | null, type: 'pi' | 'ci' | 'pl' | 'payment' | 'logistics_invoice' | 'customs') => {
+  const handleFileUpload = async (files: FileList | File[] | null, type: 'pi' | 'ci' | 'pl' | 'payment' | 'logistics_invoice' | 'customs') => {
     if (!files || files.length === 0) return;
     const [setFile, setUploading] = fileSetters[type];
     setUploading(true);
@@ -333,6 +571,10 @@ const Procurement = () => {
       setSelectedProductId(item.product_id || '');
       setPurchasePrice(item.purchase_price ? item.purchase_price.toString() : '0');
       setQuantity(item.quantity ? item.quantity.toString() : '1');
+      setAdditionalProcurementItems([]);
+      setNewAddProductId('');
+      setNewAddPurchasePrice('');
+      setNewAddQuantity('1');
       setShippingMethod(item.shipping_method || '');
       setProcurementStatus(item.status || 'Bestellt');
       setComment(item.comment || '');
@@ -480,12 +722,38 @@ const Procurement = () => {
     setPaymentFile(null);
     setEditingProcurement(null);
     setProcurementItems([]);
+    setAdditionalProcurementItems([]);
+    setNewAddProductId('');
+    setNewAddPurchasePrice('');
+    setNewAddQuantity('1');
   };
+
+  const logisticsCounts = useMemo(() => {
+    const relevant = procurements.filter(p => 
+      p.status === 'Unterwegs' || p.status === 'abholbereit' || p.status === 'Geliefert' || p.status === 'Abgeschlossen'
+    );
+    const active = relevant.filter(p => p.status === 'Unterwegs' || p.status === 'abholbereit').length;
+    const completed = relevant.filter(p => p.status === 'Abgeschlossen' || p.status === 'Geliefert').length;
+    return {
+      all: relevant.length,
+      active,
+      completed
+    };
+  }, [procurements]);
 
   const filteredProcurements = procurements.filter(procurement => {
     if (isLogisticsMode) {
       const status = procurement.status;
-      if (status !== 'Unterwegs' && status !== 'abholbereit') {
+      // In logistics mode, keep active & completed orders visible (Unterwegs, abholbereit, Geliefert, Abgeschlossen)
+      const isLogisticsRelevant = status === 'Unterwegs' || status === 'abholbereit' || status === 'Geliefert' || status === 'Abgeschlossen';
+      if (!isLogisticsRelevant) {
+        return false;
+      }
+
+      if (logisticsFilter === 'active' && status !== 'Unterwegs' && status !== 'abholbereit') {
+        return false;
+      }
+      if (logisticsFilter === 'completed' && status !== 'Abgeschlossen' && status !== 'Geliefert') {
         return false;
       }
     }
@@ -494,7 +762,10 @@ const Procurement = () => {
       (procurement.product?.name && procurement.product.name.toLowerCase().includes(query)) ||
       (procurement.manufacturer?.name && procurement.manufacturer.name.toLowerCase().includes(query)) ||
       (procurement.status && procurement.status.toLowerCase().includes(query)) ||
-      (procurement.product?.sku && procurement.product.sku.toLowerCase().includes(query))
+      (procurement.product?.sku && procurement.product.sku.toLowerCase().includes(query)) ||
+      (procurement.spedition && procurement.spedition.toLowerCase().includes(query)) ||
+      (procurement.tracking_number && procurement.tracking_number.toLowerCase().includes(query)) ||
+      (procurement.order_id && procurement.order_id.toLowerCase().includes(query))
     );
   });
 
@@ -539,7 +810,7 @@ const Procurement = () => {
       </p>
 
       {/* Tabs */}
-      {!isLogisticsMode && (
+      {!isLogisticsMode ? (
         <div style={{ display: 'flex', gap: '16px', marginBottom: '24px', borderBottom: '1px solid var(--border-color)', paddingBottom: '12px' }}>
           <button 
             onClick={() => setActiveTab('items')}
@@ -562,6 +833,57 @@ const Procurement = () => {
             }}
           >
             Lieferanten verwalten
+          </button>
+        </div>
+      ) : (
+        <div style={{ display: 'flex', gap: '8px', marginBottom: '20px', flexWrap: 'wrap', alignItems: 'center' }}>
+          <button
+            onClick={() => setLogisticsFilter('all')}
+            style={{
+              padding: '6px 14px',
+              borderRadius: '20px',
+              fontSize: '13px',
+              fontWeight: 600,
+              cursor: 'pointer',
+              border: logisticsFilter === 'all' ? '1px solid var(--accent-primary)' : '1px solid var(--border-color)',
+              background: logisticsFilter === 'all' ? 'var(--accent-primary)' : 'rgba(255, 255, 255, 0.05)',
+              color: logisticsFilter === 'all' ? '#fff' : 'var(--text-secondary)',
+              transition: 'all 0.2s'
+            }}
+          >
+            Alle Aufträge ({logisticsCounts.all})
+          </button>
+          <button
+            onClick={() => setLogisticsFilter('active')}
+            style={{
+              padding: '6px 14px',
+              borderRadius: '20px',
+              fontSize: '13px',
+              fontWeight: 600,
+              cursor: 'pointer',
+              border: logisticsFilter === 'active' ? '1px solid var(--warning)' : '1px solid var(--border-color)',
+              background: logisticsFilter === 'active' ? 'rgba(245, 158, 11, 0.2)' : 'rgba(255, 255, 255, 0.05)',
+              color: logisticsFilter === 'active' ? 'var(--warning)' : 'var(--text-secondary)',
+              transition: 'all 0.2s'
+            }}
+          >
+            Aktiv / Im Zulauf ({logisticsCounts.active})
+          </button>
+          <button
+            onClick={() => setLogisticsFilter('completed')}
+            style={{
+              padding: '6px 14px',
+              borderRadius: '20px',
+              fontSize: '13px',
+              fontWeight: 600,
+              cursor: 'pointer',
+              border: logisticsFilter === 'completed' ? '1px solid var(--success)' : '1px solid var(--border-color)',
+              background: logisticsFilter === 'completed' ? 'rgba(16, 185, 129, 0.2)' : 'rgba(255, 255, 255, 0.05)',
+              color: logisticsFilter === 'completed' ? 'var(--success)' : 'var(--text-secondary)',
+              transition: 'all 0.2s'
+            }}
+          >
+            Abgeschlossen ({logisticsCounts.completed})
           </button>
         </div>
       )}
@@ -826,7 +1148,15 @@ const Procurement = () => {
                         {item.invoice_number || '-'}
                       </td>
                       <td>
-                        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                        <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                          <button 
+                            className="btn btn-secondary" 
+                            onClick={() => handleOpenAddProductToOrder(item)}
+                            style={{ padding: '4px 8px', fontSize: '11px', display: 'flex', alignItems: 'center', gap: '4px', color: 'var(--accent-primary)', borderColor: 'rgba(59, 130, 246, 0.4)' }}
+                            title="Weiteres Produkt zu dieser Bestellung hinzufügen"
+                          >
+                            <Plus size={12} /> Produkt
+                          </button>
                           <button 
                             className="btn btn-secondary" 
                             onClick={() => handleEditProcurementClick(item)}
@@ -837,6 +1167,7 @@ const Procurement = () => {
                           <button 
                             style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', opacity: 0.7 }}
                             onClick={() => handleDeleteProcurement(item.id)}
+                            title="Eintrag löschen"
                           >
                             <Trash2 size={16} />
                           </button>
@@ -1012,6 +1343,125 @@ const Procurement = () => {
                         required 
                       />
                     </div>
+                  </div>
+
+                  {/* Weitere bestehende Positionen dieser Bestellung */}
+                  {editingProcurement?.order_id && (() => {
+                    const siblings = procurements.filter(p => p.order_id === editingProcurement.order_id && p.id !== editingProcurement.id);
+                    if (siblings.length === 0) return null;
+                    return (
+                      <div style={{ marginTop: '12px', marginBottom: '16px', padding: '12px 14px', background: 'rgba(15, 23, 42, 0.4)', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
+                        <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '8px' }}>
+                          Weitere bereits bestehende Positionen in dieser Bestellung ({editingProcurement.order_id}):
+                        </div>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                          {siblings.map(s => (
+                            <div key={s.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12.5px', padding: '6px 10px', background: 'rgba(255, 255, 255, 0.03)', borderRadius: '6px' }}>
+                              <div>
+                                <strong>{s.product?.name || 'Produkt'}</strong> &middot; {s.quantity} Stk.
+                              </div>
+                              <div style={{ color: 'var(--accent-primary)', fontWeight: 600 }}>
+                                €{((s.purchase_price || 0) * s.quantity).toFixed(2)}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {/* Weiteres Produkt zu dieser Bestellung hinzufügen */}
+                  <div style={{ background: 'rgba(15, 23, 42, 0.25)', border: '1px solid rgba(59, 130, 246, 0.3)', borderRadius: '12px', padding: '16px', marginTop: '14px', marginBottom: '20px' }}>
+                    <h4 style={{ fontSize: '13.5px', marginBottom: '12px', color: 'var(--accent-primary)', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 600 }}>
+                      <Plus size={16} /> Weiteres Produkt zu dieser Bestellung ({editingProcurement.order_id || 'ID'}) hinzufügen
+                    </h4>
+                    
+                    <div className="form-group" style={{ marginBottom: '12px' }}>
+                      <label style={{ fontSize: '12px', fontWeight: 500 }}>Produkt wählen</label>
+                      <select 
+                        className="form-control" 
+                        value={newAddProductId} 
+                        onChange={e => handleNewAddProductChange(e.target.value)}
+                        disabled={!selectedManufacturerId}
+                      >
+                        <option value="">{selectedManufacturerId ? '-- Weiteres Produkt wählen --' : '-- Bitte zuerst Lieferant wählen --'}</option>
+                        {filteredProducts.map(p => (
+                          <option key={p.id} value={p.id}>{p.name} (Artikel-Nr.: {p.sku})</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: '16px', alignItems: 'end' }}>
+                      <div className="form-group" style={{ margin: 0 }}>
+                        <label style={{ fontSize: '12px', fontWeight: 500 }}>Einkaufspreis (EK €)</label>
+                        <input 
+                          type="number" 
+                          step="0.01" 
+                          className="form-control" 
+                          value={newAddPurchasePrice} 
+                          onChange={e => setNewAddPurchasePrice(e.target.value)} 
+                          placeholder="z.B. 1200.00"
+                        />
+                      </div>
+                      <div className="form-group" style={{ margin: 0 }}>
+                        <label style={{ fontSize: '12px', fontWeight: 500 }}>Menge (Stück)</label>
+                        <input 
+                          type="number" 
+                          min="1"
+                          className="form-control" 
+                          value={newAddQuantity} 
+                          onChange={e => setNewAddQuantity(e.target.value)} 
+                        />
+                      </div>
+                      <button 
+                        type="button" 
+                        className="btn btn-secondary" 
+                        onClick={addItemToEditProcurement}
+                        style={{ height: '42px', whiteSpace: 'nowrap' }}
+                      >
+                        + Hinzufügen
+                      </button>
+                    </div>
+
+                    {additionalProcurementItems.length > 0 && (
+                      <div style={{ marginTop: '16px', borderTop: '1px solid rgba(255, 255, 255, 0.08)', paddingTop: '12px' }}>
+                        <label style={{ marginBottom: '8px', display: 'block', fontSize: '12px', fontWeight: 600, color: 'var(--success)' }}>
+                          Neu hinzuzufügende Produkte ({additionalProcurementItems.length}):
+                        </label>
+                        <div className="table-container" style={{ background: 'rgba(9, 13, 26, 0.4)' }}>
+                          <table style={{ fontSize: '12px' }}>
+                            <thead>
+                              <tr>
+                                <th style={{ padding: '6px 8px' }}>Produkt</th>
+                                <th style={{ padding: '6px 8px' }}>Menge</th>
+                                <th style={{ padding: '6px 8px' }}>Preis</th>
+                                <th style={{ padding: '6px 8px' }}>Gesamt</th>
+                                <th style={{ padding: '6px 8px' }}>Aktion</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {additionalProcurementItems.map((item, idx) => (
+                                <tr key={idx}>
+                                  <td style={{ padding: '6px 8px' }}>{item.name}</td>
+                                  <td style={{ padding: '6px 8px' }}>{item.quantity}</td>
+                                  <td style={{ padding: '6px 8px' }}>€{item.purchase_price.toFixed(2)}</td>
+                                  <td style={{ padding: '6px 8px' }}>€{(item.quantity * item.purchase_price).toFixed(2)}</td>
+                                  <td style={{ padding: '6px 8px' }}>
+                                    <button 
+                                      type="button" 
+                                      style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', padding: 0 }}
+                                      onClick={() => removeAdditionalItemFromProcurement(idx)}
+                                    >
+                                      Entfernen
+                                    </button>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </>
               ) : (
@@ -1228,15 +1678,14 @@ const Procurement = () => {
                       PI (Proforma Invoice)
                       {piFile && <span style={{ color: 'var(--success)', fontSize: '11px' }}>✓ {parseFiles(piFile).length} Datei(en)</span>}
                     </label>
-                    <input 
-                      type="file" 
-                      className="form-control" 
+                    <DropZone
+                      variant="compact"
                       multiple
-                      onChange={e => { handleFileUpload(e.target.files, 'pi'); e.target.value = ''; }} 
                       disabled={uploadingPi}
-                      style={{ padding: '6px', fontSize: '12px' }}
+                      isUploading={uploadingPi}
+                      onFilesSelected={files => handleFileUpload(files, 'pi')}
+                      label="PI hier ablegen oder klicken"
                     />
-                    {uploadingPi && <p style={{ fontSize: '11px', color: 'var(--text-secondary)', marginTop: '4px' }}>Lade hoch...</p>}
                     {parseFiles(piFile).map(f => (
                       <div key={f} style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '4px', fontSize: '11px' }}>
                         <a href={f} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>📄 {fileLabel(f)}</a>
@@ -1251,15 +1700,14 @@ const Procurement = () => {
                       CI (Commercial Invoice)
                       {ciFile && <span style={{ color: 'var(--success)', fontSize: '11px' }}>✓ {parseFiles(ciFile).length} Datei(en)</span>}
                     </label>
-                    <input 
-                      type="file" 
-                      className="form-control" 
+                    <DropZone
+                      variant="compact"
                       multiple
-                      onChange={e => { handleFileUpload(e.target.files, 'ci'); e.target.value = ''; }} 
                       disabled={uploadingCi}
-                      style={{ padding: '6px', fontSize: '12px' }}
+                      isUploading={uploadingCi}
+                      onFilesSelected={files => handleFileUpload(files, 'ci')}
+                      label="CI hier ablegen oder klicken"
                     />
-                    {uploadingCi && <p style={{ fontSize: '11px', color: 'var(--text-secondary)', marginTop: '4px' }}>Lade hoch...</p>}
                     {parseFiles(ciFile).map(f => (
                       <div key={f} style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '4px', fontSize: '11px' }}>
                         <a href={f} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>📄 {fileLabel(f)}</a>
@@ -1274,15 +1722,14 @@ const Procurement = () => {
                       PL (Packing List)
                       {plFile && <span style={{ color: 'var(--success)', fontSize: '11px' }}>✓ {parseFiles(plFile).length} Datei(en)</span>}
                     </label>
-                    <input 
-                      type="file" 
-                      className="form-control" 
+                    <DropZone
+                      variant="compact"
                       multiple
-                      onChange={e => { handleFileUpload(e.target.files, 'pl'); e.target.value = ''; }} 
                       disabled={uploadingPl}
-                      style={{ padding: '6px', fontSize: '12px' }}
+                      isUploading={uploadingPl}
+                      onFilesSelected={files => handleFileUpload(files, 'pl')}
+                      label="PL hier ablegen oder klicken"
                     />
-                    {uploadingPl && <p style={{ fontSize: '11px', color: 'var(--text-secondary)', marginTop: '4px' }}>Lade hoch...</p>}
                     {parseFiles(plFile).map(f => (
                       <div key={f} style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '4px', fontSize: '11px' }}>
                         <a href={f} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>📄 {fileLabel(f)}</a>
@@ -1297,15 +1744,14 @@ const Procurement = () => {
                       Überweisungsbeleg
                       {paymentFile && <span style={{ color: 'var(--success)', fontSize: '11px' }}>✓ {parseFiles(paymentFile).length} Datei(en)</span>}
                     </label>
-                    <input 
-                      type="file" 
-                      className="form-control" 
+                    <DropZone
+                      variant="compact"
                       multiple
-                      onChange={e => { handleFileUpload(e.target.files, 'payment'); e.target.value = ''; }} 
                       disabled={uploadingPayment}
-                      style={{ padding: '6px', fontSize: '12px' }}
+                      isUploading={uploadingPayment}
+                      onFilesSelected={files => handleFileUpload(files, 'payment')}
+                      label="Beleg hier ablegen oder klicken"
                     />
-                    {uploadingPayment && <p style={{ fontSize: '11px', color: 'var(--text-secondary)', marginTop: '4px' }}>Lade hoch...</p>}
                     {parseFiles(paymentFile).map(f => (
                       <div key={f} style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '4px', fontSize: '11px' }}>
                         <a href={f} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>📄 {fileLabel(f)}</a>
@@ -1320,15 +1766,14 @@ const Procurement = () => {
                       Logistikrechnung
                       {logisticsInvoiceFile && <span style={{ color: 'var(--success)', fontSize: '11px' }}>✓ {parseFiles(logisticsInvoiceFile).length} Datei(en)</span>}
                     </label>
-                    <input 
-                      type="file" 
-                      className="form-control" 
+                    <DropZone
+                      variant="compact"
                       multiple
-                      onChange={e => { handleFileUpload(e.target.files, 'logistics_invoice'); e.target.value = ''; }} 
                       disabled={uploadingLogisticsInvoice}
-                      style={{ padding: '6px', fontSize: '12px' }}
+                      isUploading={uploadingLogisticsInvoice}
+                      onFilesSelected={files => handleFileUpload(files, 'logistics_invoice')}
+                      label="Rechnung hier ablegen oder klicken"
                     />
-                    {uploadingLogisticsInvoice && <p style={{ fontSize: '11px', color: 'var(--text-secondary)', marginTop: '4px' }}>Lade hoch...</p>}
                     {parseFiles(logisticsInvoiceFile).map(f => (
                       <div key={f} style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '4px', fontSize: '11px' }}>
                         <a href={f} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>📄 {fileLabel(f)}</a>
@@ -1343,13 +1788,13 @@ const Procurement = () => {
                       Zolldokumente
                       {customsFile && <span style={{ color: 'var(--success)', fontSize: '11px' }}>✓ {parseFiles(customsFile).length} Datei(en)</span>}
                     </label>
-                    <input 
-                      type="file" 
-                      className="form-control" 
+                    <DropZone
+                      variant="compact"
                       multiple
-                      onChange={e => { handleFileUpload(e.target.files, 'customs'); e.target.value = ''; }} 
                       disabled={uploadingCustoms}
-                      style={{ padding: '6px', fontSize: '12px' }}
+                      isUploading={uploadingCustoms}
+                      onFilesSelected={files => handleFileUpload(files, 'customs')}
+                      label="Dokumente hier ablegen oder klicken"
                     />
                     {uploadingCustoms && <p style={{ fontSize: '11px', color: 'var(--text-secondary)', marginTop: '4px' }}>Lade hoch...</p>}
                     {parseFiles(customsFile).map(f => (
@@ -1365,6 +1810,173 @@ const Procurement = () => {
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '24px' }}>
                 <button type="button" className="btn btn-secondary" onClick={() => { setIsProcurementModalOpen(false); resetProcurementForm(); }}>Abbrechen</button>
                 <button type="submit" className="btn btn-primary">{editingProcurement ? 'Speichern' : 'Bestellung anlegen'}</button>
+              </div>
+            </form>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {isAddProductModalOpen && targetOrderForAdd && createPortal(
+        <div style={{
+          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+          background: 'rgba(15, 23, 42, 0.75)', backdropFilter: 'blur(8px)',
+          display: 'flex', justifyContent: 'center', alignItems: 'flex-start',
+          paddingTop: '80px', paddingBottom: '80px', overflowY: 'auto', zIndex: 100000
+        }}>
+          <div className="glass-panel" style={{ width: '100%', maxWidth: '680px', position: 'relative' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '18px' }}>
+              <div>
+                <h2 style={{ fontSize: '18px', fontWeight: 700, margin: 0, color: 'var(--text-primary)' }}>
+                  Weiteres Produkt zur Bestellung hinzufügen
+                </h2>
+                <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '4px' }}>
+                  Bestell-ID: <strong style={{ color: 'var(--accent-primary)' }}>{targetOrderForAdd.order_id || 'Ohne ID'}</strong> &middot; Lieferant: <strong style={{ color: 'var(--text-primary)' }}>{targetOrderForAdd.manufacturer?.name || 'Unbekannt'}</strong>
+                </div>
+              </div>
+              <button 
+                type="button" 
+                onClick={() => { setIsAddProductModalOpen(false); setTargetOrderForAdd(null); }}
+                style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', fontSize: '20px', lineHeight: 1 }}
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Übersicht bestehende Produkte der Bestellung */}
+            {(() => {
+              const currentOrderItems = procurements.filter(p => p.order_id && p.order_id === targetOrderForAdd.order_id);
+              return (
+                <div style={{ background: 'rgba(15, 23, 42, 0.3)', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '12px 14px', marginBottom: '18px' }}>
+                  <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '8px' }}>
+                    Bereits in dieser Bestellung ({currentOrderItems.length} Position{currentOrderItems.length > 1 ? 'en' : ''}):
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    {currentOrderItems.map(p => (
+                      <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12.5px', padding: '6px 10px', background: 'rgba(255, 255, 255, 0.03)', borderRadius: '6px' }}>
+                        <div>
+                          <strong>{p.product?.name || 'Produkt'}</strong> &middot; {p.quantity} Stk.
+                        </div>
+                        <div style={{ fontWeight: 600, color: 'var(--accent-primary)' }}>
+                          €{((p.purchase_price || 0) * p.quantity).toFixed(2)}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
+
+            <form onSubmit={handleSaveQuickAdd}>
+              <div style={{ background: 'rgba(59, 130, 246, 0.05)', border: '1px solid rgba(59, 130, 246, 0.25)', borderRadius: '12px', padding: '16px', marginBottom: '20px' }}>
+                <h4 style={{ fontSize: '13.5px', marginBottom: '12px', color: 'var(--accent-primary)', fontWeight: 600 }}>
+                  Neues Produkt erfassen
+                </h4>
+
+                <div className="form-group" style={{ marginBottom: '12px' }}>
+                  <label style={{ fontSize: '12px', fontWeight: 500 }}>Produkt auswählen*</label>
+                  <select
+                    className="form-control"
+                    value={quickAddProductId}
+                    onChange={e => handleQuickAddProductChange(e.target.value)}
+                  >
+                    <option value="">-- Produkt aus Lieferanten-Sortiment wählen --</option>
+                    {targetOrderFilteredProducts.map(p => (
+                      <option key={p.id} value={p.id}>{p.name} (Artikel-Nr.: {p.sku})</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: '14px', alignItems: 'end' }}>
+                  <div className="form-group" style={{ margin: 0 }}>
+                    <label style={{ fontSize: '12px', fontWeight: 500 }}>Einkaufspreis (EK €)*</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      className="form-control"
+                      value={quickAddPurchasePrice}
+                      onChange={e => setQuickAddPurchasePrice(e.target.value)}
+                      placeholder="z.B. 1200.00"
+                    />
+                  </div>
+                  <div className="form-group" style={{ margin: 0 }}>
+                    <label style={{ fontSize: '12px', fontWeight: 500 }}>Menge (Stück)*</label>
+                    <input
+                      type="number"
+                      min="1"
+                      className="form-control"
+                      value={quickAddQuantity}
+                      onChange={e => setQuickAddQuantity(e.target.value)}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={addStagedItemToQuickAdd}
+                    style={{ height: '42px', whiteSpace: 'nowrap' }}
+                    title="Zur Liste vormerken"
+                  >
+                    + Vormerken
+                  </button>
+                </div>
+
+                {quickAddStagedItems.length > 0 && (
+                  <div style={{ marginTop: '16px', borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: '12px' }}>
+                    <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--success)', marginBottom: '8px' }}>
+                      Vorgemerkte Produkte ({quickAddStagedItems.length}):
+                    </div>
+                    <div className="table-container" style={{ background: 'rgba(9, 13, 26, 0.4)' }}>
+                      <table style={{ fontSize: '12px' }}>
+                        <thead>
+                          <tr>
+                            <th style={{ padding: '6px 8px' }}>Produkt</th>
+                            <th style={{ padding: '6px 8px' }}>Menge</th>
+                            <th style={{ padding: '6px 8px' }}>EK (€)</th>
+                            <th style={{ padding: '6px 8px' }}>Gesamt</th>
+                            <th style={{ padding: '6px 8px' }}>Aktion</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {quickAddStagedItems.map((item, idx) => (
+                            <tr key={idx}>
+                              <td style={{ padding: '6px 8px' }}>{item.name}</td>
+                              <td style={{ padding: '6px 8px' }}>{item.quantity}</td>
+                              <td style={{ padding: '6px 8px' }}>€{item.purchase_price.toFixed(2)}</td>
+                              <td style={{ padding: '6px 8px' }}>€{(item.quantity * item.purchase_price).toFixed(2)}</td>
+                              <td style={{ padding: '6px 8px' }}>
+                                <button
+                                  type="button"
+                                  onClick={() => removeStagedItemFromQuickAdd(idx)}
+                                  style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', padding: 0 }}
+                                >
+                                  Entfernen
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => { setIsAddProductModalOpen(false); setTargetOrderForAdd(null); }}
+                  disabled={isSavingQuickAdd}
+                >
+                  Abbrechen
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={isSavingQuickAdd}
+                >
+                  {isSavingQuickAdd ? 'Wird hinzugefügt...' : 'Zur Bestellung hinzufügen'}
+                </button>
               </div>
             </form>
           </div>

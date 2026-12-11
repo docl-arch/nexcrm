@@ -15,6 +15,7 @@ import {
   Clock,
   Building
 } from 'lucide-react';
+import { DropZone } from '../../components/DropZone';
 
 export default function MdrCertificates() {
   const [certificates, setCertificates] = useState<any[]>([]);
@@ -373,11 +374,13 @@ export default function MdrCertificates() {
 
                 <div>
                   <label style={{ fontSize: '12px', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>Zertifikatsdokument (PDF)</label>
-                  <input 
-                    type="file" 
-                    className="form-control" 
-                    onChange={e => setFile(e.target.files?.[0] || null)}
+                  <DropZone
+                    variant="compact"
                     accept=".pdf,.png,.jpg,.jpeg"
+                    selectedFiles={file}
+                    onClearSelected={() => setFile(null)}
+                    onFilesSelected={files => setFile(files[0] || null)}
+                    label="Zertifikat hier ablegen oder klicken"
                   />
                 </div>
               </div>

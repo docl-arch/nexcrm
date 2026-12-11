@@ -1,12 +1,15 @@
 import { Router } from 'express';
 import { prisma } from '../index';
+import { getTenantId, getTenantFilter } from '../utils/tenant';
 
 const router = Router();
 
 // Get the main board (creating one if it doesn't exist)
 router.get('/board', async (req, res) => {
   try {
+    const tenantId = getTenantId(req);
     let board = await prisma.board.findFirst({
+      where: getTenantFilter(tenantId),
       include: {
         columns: {
           include: {
@@ -20,7 +23,8 @@ router.get('/board', async (req, res) => {
     if (!board) {
       board = await prisma.board.create({
         data: {
-          name: 'Main Board',
+          name: tenantId === 'alexdelaser' ? 'AlexDeLaser Board' : 'Main Board',
+          tenant_id: tenantId,
           columns: {
             create: [
               { title: 'To Do', position_order: 1 },

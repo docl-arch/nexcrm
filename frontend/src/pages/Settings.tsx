@@ -2,6 +2,9 @@ import { useState, useEffect } from 'react';
 import axios from 'axios';
 import { Plus, Trash2, FolderPlus, FileSpreadsheet, Lock, Check, Link, Play, RefreshCw, Users, Shield, Key, Building, Upload, Truck, FileText, Tag, Download, Database } from 'lucide-react';
 import { CURRENT_VERSION, RELEASE_DATE, BUILD_NUMBER, VERSION_HISTORY } from '../version';
+import ContractTemplateModulesManager from '../components/ContractTemplateModulesManager';
+import { DropZone } from '../components/DropZone';
+import { useTenant } from '../context/TenantContext';
 
 interface Category {
   id: string;
@@ -9,6 +12,7 @@ interface Category {
 }
 
 const Settings = () => {
+  const { currentTenant, activeTenant } = useTenant();
   // Authorization State
   const [isAuthorized, setIsAuthorized] = useState(() => {
     return sessionStorage.getItem('settings_authorized') === 'true';
@@ -53,7 +57,15 @@ const Settings = () => {
   
   // GDPR State
   const [gdprStrict, setGdprStrict] = useState(false);
-  const [activeSettingsTab, setActiveSettingsTab] = useState<'general' | 'version' | 'integrations' | 'letterhead' | 'categories' | 'shipping' | 'users' | 'import' | 'contracts' | 'backups'>('version');
+  const [activeSettingsTab, setActiveSettingsTabState] = useState<'general' | 'version' | 'integrations' | 'letterhead' | 'categories' | 'shipping' | 'users' | 'import' | 'contracts' | 'backups'>(() => {
+    return (localStorage.getItem('nexcrm_settings_tab') as any) || 'version';
+  });
+
+  const setActiveSettingsTab = (tab: any) => {
+    localStorage.setItem('nexcrm_settings_tab', tab);
+    setActiveSettingsTabState(tab);
+  };
+  const [contractSubTab, setContractSubTab] = useState<'modules' | 'legacy'>('modules');
   const [contractTermsMietvertrag, setContractTermsMietvertrag] = useState('');
   const [contractTermsBuergschaft, setContractTermsBuergschaft] = useState('');
   const [contractTermsFooter, setContractTermsFooter] = useState('');
@@ -106,9 +118,17 @@ const Settings = () => {
   const [savingBriefkopf, setSavingBriefkopf] = useState(false);
   const [savedBriefkopf, setSavedBriefkopf] = useState(false);
 
-  // Invoice Format States
+  // Invoice & Delivery Note & Storno Format States
   const [invoicePrefix, setInvoicePrefix] = useState('RE-');
   const [invoiceNextNumber, setInvoiceNextNumber] = useState('1000');
+  const [deliveryPrefix, setDeliveryPrefix] = useState('LS-');
+  const [deliveryNextNumber, setDeliveryNextNumber] = useState('1000');
+  const [stornoPrefix, setStornoPrefix] = useState('SR-');
+  const [stornoNextNumber, setStornoNextNumber] = useState('1000');
+  const [vkMarginGreenMin, setVkMarginGreenMin] = useState('40');
+  const [vkMarginYellowMin, setVkMarginYellowMin] = useState('35');
+  const [savingVkThresholds, setSavingVkThresholds] = useState(false);
+  const [savedVkThresholds, setSavedVkThresholds] = useState(false);
 
   // Shipping Methods
   const [shippingMethods, setShippingMethods] = useState<string[]>(['Standard Versand', 'Express Luftfracht', 'Seefracht (LCL)', 'FedEx / DHL Express']);
@@ -157,30 +177,34 @@ const Settings = () => {
       if (data.meta_access_token !== undefined) setMetaAccessToken(data.meta_access_token);
       if (data.meta_verify_token !== undefined) setMetaVerifyToken(data.meta_verify_token);
       
-      if (data.briefkopf_company !== undefined) setBriefkopfCompany(data.briefkopf_company);
-      if (data.briefkopf_street !== undefined) setBriefkopfStreet(data.briefkopf_street);
-      if (data.briefkopf_city !== undefined) setBriefkopfCity(data.briefkopf_city);
-      if (data.briefkopf_phone !== undefined) setBriefkopfPhone(data.briefkopf_phone);
-      if (data.briefkopf_email !== undefined) setBriefkopfEmail(data.briefkopf_email);
-      if (data.briefkopf_website !== undefined) setBriefkopfWebsite(data.briefkopf_website);
-      if (data.briefkopf_director !== undefined) setBriefkopfDirector(data.briefkopf_director);
-      if (data.briefkopf_register !== undefined) setBriefkopfRegister(data.briefkopf_register);
-      if (data.briefkopf_vatid !== undefined || data.briefkopf_vat_id !== undefined) setBriefkopfVatId(data.briefkopf_vatid || data.briefkopf_vat_id || '');
-      if (data.briefkopf_taxid !== undefined || data.briefkopf_tax_id !== undefined) setBriefkopfTaxId(data.briefkopf_taxid || data.briefkopf_tax_id || '');
-      if (data.briefkopf_bank !== undefined) setBriefkopfBank(data.briefkopf_bank);
-      if (data.briefkopf_iban !== undefined) setBriefkopfIban(data.briefkopf_iban);
-      if (data.briefkopf_bic !== undefined) setBriefkopfBic(data.briefkopf_bic);
-      if (data.briefkopf_logo !== undefined) {
-        let stored = data.briefkopf_logo;
-        if (stored.includes('3001//uploads')) {
-          stored = stored.replace('3001//uploads', '3001/uploads');
-          saveSetting('briefkopf_logo', stored);
-        }
-        setBriefkopfLogo(stored);
-      }
+      setBriefkopfCompany(data.briefkopf_company ?? '');
+      setBriefkopfStreet(data.briefkopf_street ?? '');
+      setBriefkopfCity(data.briefkopf_city ?? '');
+      setBriefkopfPhone(data.briefkopf_phone ?? '');
+      setBriefkopfEmail(data.briefkopf_email ?? '');
+      setBriefkopfWebsite(data.briefkopf_website ?? '');
+      setBriefkopfDirector(data.briefkopf_director ?? '');
+      setBriefkopfRegister(data.briefkopf_register ?? '');
+      setBriefkopfVatId(data.briefkopf_vatid || data.briefkopf_vat_id || '');
+      setBriefkopfTaxId(data.briefkopf_taxid || data.briefkopf_tax_id || '');
+      setBriefkopfBank(data.briefkopf_bank ?? '');
+      setBriefkopfIban(data.briefkopf_iban ?? '');
+      setBriefkopfBic(data.briefkopf_bic ?? '');
       
-      if (data.invoice_prefix !== undefined) setInvoicePrefix(data.invoice_prefix);
-      if (data.invoice_next_number !== undefined) setInvoiceNextNumber(data.invoice_next_number);
+      let storedLogo = data.briefkopf_logo || '';
+      if (storedLogo.includes('3001//uploads')) {
+        storedLogo = storedLogo.replace('3001//uploads', '3001/uploads');
+      }
+      setBriefkopfLogo(storedLogo);
+      
+      setInvoicePrefix(data.invoice_prefix ?? '');
+      setInvoiceNextNumber(data.invoice_next_number ?? '');
+      setDeliveryPrefix(data.delivery_prefix ?? '');
+      setDeliveryNextNumber(data.delivery_next_number ?? '');
+      setStornoPrefix(data.storno_prefix ?? '');
+      setStornoNextNumber(data.storno_next_number ?? '');
+      setVkMarginGreenMin(data.vk_margin_green_min ?? '40');
+      setVkMarginYellowMin(data.vk_margin_yellow_min ?? '35');
       if (data.shipping_methods !== undefined) {
         setShippingMethods(data.shipping_methods.split(',').filter((m: string) => m.trim() !== ''));
       }
@@ -195,8 +219,7 @@ const Settings = () => {
     }
   };
 
-  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const uploadLogoFile = async (file: File) => {
     if (!file) return;
 
     const formData = new FormData();
@@ -209,15 +232,21 @@ const Settings = () => {
         headers: { 'Content-Type': 'multipart/form-data' }
       });
       const cleanPath = response.data.file_path.startsWith('/') ? response.data.file_path : `/${response.data.file_path}`;
-      const fullPath = `${cleanPath}`;
+      const fullPath = cleanPath;
       setBriefkopfLogo(fullPath);
-      saveSetting('briefkopf_logo', fullPath);
+      await saveSetting('briefkopf_logo', fullPath);
+      window.dispatchEvent(new CustomEvent('logoUpdated', { detail: { logo: fullPath } }));
     } catch (error) {
       console.error('Error uploading logo', error);
       alert('Fehler beim Hochladen des Logos.');
     } finally {
       setUploadingLogo(false);
     }
+  };
+
+  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) uploadLogoFile(file);
   };
 
   const handleSaveIntegrations = async () => {
@@ -247,7 +276,7 @@ const Settings = () => {
     setSavingBriefkopf(true);
     setSavedBriefkopf(false);
     try {
-      await axios.post('/api/settings', {
+      const payload: Record<string, string> = {
         briefkopf_company: briefkopfCompany,
         briefkopf_street: briefkopfStreet,
         briefkopf_city: briefkopfCity,
@@ -263,15 +292,49 @@ const Settings = () => {
         briefkopf_bank: briefkopfBank,
         briefkopf_iban: briefkopfIban,
         briefkopf_bic: briefkopfBic,
+        briefkopf_logo: briefkopfLogo,
         invoice_prefix: invoicePrefix,
-        invoice_next_number: invoiceNextNumber
-      });
+        invoice_next_number: invoiceNextNumber,
+        delivery_prefix: deliveryPrefix,
+        delivery_next_number: deliveryNextNumber,
+        storno_prefix: stornoPrefix,
+        storno_next_number: stornoNextNumber,
+        vk_margin_green_min: vkMarginGreenMin,
+        vk_margin_yellow_min: vkMarginYellowMin
+      };
+
+      await axios.post('/api/settings', payload);
+      window.dispatchEvent(new CustomEvent('logoUpdated', { detail: { logo: briefkopfLogo } }));
       setSavedBriefkopf(true);
       setTimeout(() => setSavedBriefkopf(false), 3000);
     } catch (error) {
       console.error('Error saving briefkopf', error);
     } finally {
       setSavingBriefkopf(false);
+    }
+  };
+
+  const handleSaveVkThresholds = async () => {
+    const greenVal = parseFloat(String(vkMarginGreenMin).replace(',', '.'));
+    const yellowVal = parseFloat(String(vkMarginYellowMin).replace(',', '.'));
+    if (isNaN(greenVal) || isNaN(yellowVal) || greenVal <= 0 || greenVal >= 100 || yellowVal < 0 || yellowVal >= greenVal) {
+      alert('Ungültige Schwellenwerte: Grün muss größer als Gelb sein und beide Werte müssen zwischen 0 und 99 % liegen.');
+      return;
+    }
+    setSavingVkThresholds(true);
+    setSavedVkThresholds(false);
+    try {
+      await axios.post('/api/settings', {
+        vk_margin_green_min: String(greenVal),
+        vk_margin_yellow_min: String(yellowVal)
+      });
+      setSavedVkThresholds(true);
+      setTimeout(() => setSavedVkThresholds(false), 3000);
+    } catch (error) {
+      console.error('Error saving VK margin thresholds', error);
+      alert('Fehler beim Speichern der Ampel-Schwellenwerte.');
+    } finally {
+      setSavingVkThresholds(false);
     }
   };
 
@@ -326,9 +389,10 @@ const Settings = () => {
     }
   };
 
-  const handleRemoveLogo = () => {
+  const handleRemoveLogo = async () => {
     setBriefkopfLogo('');
-    saveSetting('briefkopf_logo', '');
+    await saveSetting('briefkopf_logo', '');
+    window.dispatchEvent(new CustomEvent('logoUpdated', { detail: { logo: '' } }));
   };
 
   const handleSaveContracts = async () => {
@@ -371,7 +435,15 @@ const Settings = () => {
       fetchCategories();
       fetchUsers();
     }
-  }, [isAuthorized]);
+  }, [isAuthorized, activeTenant]);
+
+  useEffect(() => {
+    const handleTenantChanged = () => {
+      fetchSettings();
+    };
+    window.addEventListener('tenantChanged', handleTenantChanged);
+    return () => window.removeEventListener('tenantChanged', handleTenantChanged);
+  }, []);
 
   useEffect(() => {
     if (isAuthorized && activeSettingsTab === 'contracts') {
@@ -546,8 +618,7 @@ const Settings = () => {
     }
   };
 
-  const handleCSVUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const processCSVFile = async (file: File) => {
     if (!file) return;
 
     setImportStatus('Lese Datei...');
@@ -582,7 +653,7 @@ const Settings = () => {
           });
 
           // Map the user's specific German/WordPress CSV headers
-          const sku = row["artikelnummer"] || row["sku"] || row["id"];
+          const sku = row["artikelnummer"] || row["artikel-nr"] || row["artikelnr"] || row["artikel_nr"] || row["sku"] || row["id"];
           const name = row["name"] || row["titel"] || row["title"];
 
           if (!sku || !name) continue;
@@ -615,6 +686,11 @@ const Settings = () => {
       }
     };
     reader.readAsText(file);
+  };
+
+  const handleCSVUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) processCSVFile(file);
   };
 
   const fetchUsers = async () => {
@@ -1266,13 +1342,21 @@ const Settings = () => {
 
         {activeSettingsTab === 'letterhead' && (
           <div className="glass-panel" style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-            <h3 style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '8px' }}>
-              <Building size={24} color="var(--accent-primary)" />
-              Briefkopf-Daten verwalten
-            </h3>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '14px', marginTop: '-16px' }}>
-              Tragen Sie hier alle Details ein, die auf Ihren Angeboten und Rechnungen (PDF-Druck) erscheinen sollen.
-            </p>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '16px' }}>
+              <div>
+                <h3 style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '8px' }}>
+                  <Building size={24} color={currentTenant.color} />
+                  Briefkopf &amp; Stammdaten: {currentTenant.name}
+                </h3>
+                <p style={{ color: 'var(--text-secondary)', fontSize: '14px', margin: 0 }}>
+                  Tragen Sie hier alle Details ein, die auf Ihren Angeboten und Rechnungen (PDF-Druck) für <strong>{currentTenant.name}</strong> erscheinen sollen.
+                </p>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', background: currentTenant.badgeBg, padding: '6px 14px', borderRadius: '8px', border: `1px solid ${currentTenant.badgeBorder}` }}>
+                <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>Aktiver Mandant:</span>
+                <span style={{ fontSize: '13px', fontWeight: 700, color: currentTenant.color }}>{currentTenant.name}</span>
+              </div>
+            </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '24px' }}>
               {/* Spalte 1: Firmendaten */}
@@ -1313,21 +1397,16 @@ const Settings = () => {
                       </button>
                     </div>
                   ) : (
-                    <div style={{ border: '2px dashed var(--border-color)', borderRadius: '12px', padding: '16px', textAlign: 'center', position: 'relative', background: 'rgba(15,23,42,0.2)' }}>
-                      <Upload size={24} color="var(--text-secondary)" style={{ marginBottom: '6px' }} />
-                      <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginBottom: 0 }}>
-                        {uploadingLogo ? 'Lade hoch...' : 'Logo hochladen (PNG/JPG/WEBP)'}
-                      </p>
-                      <input 
-                        type="file" 
-                        accept="image/*" 
-                        onChange={handleLogoUpload}
-                        disabled={uploadingLogo}
-                        style={{
-                          position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', opacity: 0, cursor: 'pointer'
-                        }}
-                      />
-                    </div>
+                    <DropZone
+                      variant="area"
+                      accept="image/*"
+                      disabled={uploadingLogo}
+                      isUploading={uploadingLogo}
+                      uploadingText="Lade hoch..."
+                      onFilesSelected={files => uploadLogoFile(files[0])}
+                      label="Logo hier ablegen oder klicken"
+                      hint="PNG, JPG, WEBP"
+                    />
                   )}
                 </div>
               </div>
@@ -1374,16 +1453,32 @@ const Settings = () => {
                 </div>
               </div>
 
-              {/* Spalte 4: Rechnungsformat */}
+              {/* Spalte 4: Rechnungs- & Lieferscheinformat */}
               <div>
-                <h4 style={{ marginBottom: '16px', fontSize: '15px', color: 'var(--accent-secondary)' }}>Rechnungsformat</h4>
+                <h4 style={{ marginBottom: '16px', fontSize: '15px', color: 'var(--accent-secondary)' }}>Rechnungs- & Lieferscheinformat</h4>
                 <div className="form-group">
-                  <label>Präfix (z. B. RE-2026-)</label>
+                  <label>Rechnungs-Präfix (z. B. RE-2026-)</label>
                   <input type="text" className="form-control" value={invoicePrefix} onChange={e => setInvoicePrefix(e.target.value)} />
                 </div>
-                <div className="form-group" style={{ marginTop: '12px' }}>
+                <div className="form-group" style={{ marginTop: '10px' }}>
                   <label>Nächste Rechnungsnummer (Zahl)</label>
                   <input type="number" className="form-control" value={invoiceNextNumber} onChange={e => setInvoiceNextNumber(e.target.value)} />
+                </div>
+                <div className="form-group" style={{ marginTop: '14px' }}>
+                  <label>Lieferschein-Präfix (z. B. LS-2026-)</label>
+                  <input type="text" className="form-control" value={deliveryPrefix} onChange={e => setDeliveryPrefix(e.target.value)} />
+                </div>
+                <div className="form-group" style={{ marginTop: '10px' }}>
+                  <label>Nächste Lieferscheinnummer (Zahl)</label>
+                  <input type="number" className="form-control" value={deliveryNextNumber} onChange={e => setDeliveryNextNumber(e.target.value)} />
+                </div>
+                <div className="form-group" style={{ marginTop: '14px' }}>
+                  <label>Storno-Präfix (z. B. SR-)</label>
+                  <input type="text" className="form-control" value={stornoPrefix} onChange={e => setStornoPrefix(e.target.value)} />
+                </div>
+                <div className="form-group" style={{ marginTop: '10px' }}>
+                  <label>Nächste Stornonummer (Zahl)</label>
+                  <input type="number" className="form-control" value={stornoNextNumber} onChange={e => setStornoNextNumber(e.target.value)} />
                 </div>
               </div>
             </div>
@@ -1403,9 +1498,74 @@ const Settings = () => {
               )}
             </div>
             
-            <div style={{ padding: '12px 16px', background: 'rgba(16, 185, 129, 0.1)', borderLeft: '3px solid var(--success)', borderRadius: '4px', fontSize: '13px', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <div style={{ padding: '12px 16px', background: 'rgba(16, 185, 129, 0.1)', borderLeft: '3px solid var(--success)', borderRadius: '4px', fontSize: '13px', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '8px', marginTop: '14px' }}>
               <Check size={16} color="var(--success)" />
               <span>Die Angaben werden nach dem Speichern bei jedem PDF-Ausdruck angewendet.</span>
+            </div>
+
+            <div style={{ marginTop: '28px', paddingTop: '22px', borderTop: '1px solid var(--border-color)' }}>
+              <h4 style={{ margin: '0 0 6px 0', fontSize: '16px', color: 'var(--accent-primary)' }}>
+                VK-Kalkulation Import – Margen-Ampel Schwellenwerte
+              </h4>
+              <p style={{ margin: '0 0 16px 0', fontSize: '13px', color: 'var(--text-secondary)' }}>
+                Steuert die Ampelbewertung bei der Angebotsprüfung im ERP-Modul „VK-Kalkulation Import“.
+              </p>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px', maxWidth: '620px' }}>
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#10b981', display: 'inline-block' }} />
+                    Grün „Gut“ ab Marge (%)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="1"
+                    max="99"
+                    className="form-control"
+                    value={vkMarginGreenMin}
+                    onChange={e => setVkMarginGreenMin(e.target.value)}
+                  />
+                  <div style={{ fontSize: '11px', color: 'var(--text-secondary)', marginTop: '4px' }}>
+                    Standard: 40 % (≥ {vkMarginGreenMin || '40'} % = Gut)
+                  </div>
+                </div>
+
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#f59e0b', display: 'inline-block' }} />
+                    Gelb „Knapp“ ab Marge (%)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0"
+                    max="98"
+                    className="form-control"
+                    value={vkMarginYellowMin}
+                    onChange={e => setVkMarginYellowMin(e.target.value)}
+                  />
+                  <div style={{ fontSize: '11px', color: 'var(--text-secondary)', marginTop: '4px' }}>
+                    Standard: 35 % (unter {vkMarginYellowMin || '35'} % = Rot „Zu niedrig“)
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ marginTop: '14px', display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={handleSaveVkThresholds}
+                  disabled={savingVkThresholds}
+                >
+                  {savingVkThresholds ? 'Speichere...' : 'Ampel-Schwellen speichern'}
+                </button>
+                {savedVkThresholds && (
+                  <span style={{ color: 'var(--success)', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '14px' }}>
+                    <Check size={16} /> Ampel-Schwellen gespeichert
+                  </span>
+                )}
+              </div>
             </div>
           </div>
         )}
@@ -2038,23 +2198,17 @@ const Settings = () => {
             </p>
             
             <div style={{ background: 'rgba(15, 23, 42, 0.5)', padding: '10px', borderRadius: '8px', fontFamily: 'monospace', fontSize: '12px', marginBottom: '20px', border: '1px solid var(--border-color)' }}>
-              sku, name, price, cost, stock_quantity, category_id
+              artikel-nr (oder sku), name, price, cost, stock_quantity, category_id
             </div>
 
-            <div style={{ border: '2px dashed var(--border-color)', borderRadius: '12px', padding: '24px', textAlign: 'center', position: 'relative', background: 'rgba(15,23,42,0.2)' }}>
-              <FileSpreadsheet size={32} color="var(--text-secondary)" style={{ marginBottom: '8px' }} />
-              <p style={{ fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '12px' }}>
-                CSV-Datei hier hochladen
-              </p>
-              <input 
-                type="file" 
-                accept=".csv" 
-                onChange={handleCSVUpload}
-                style={{
-                  position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', opacity: 0, cursor: 'pointer'
-                }}
-              />
-            </div>
+            <DropZone
+              variant="area"
+              accept=".csv"
+              icon={<FileSpreadsheet size={32} color="var(--text-secondary)" style={{ marginBottom: '8px' }} />}
+              onFilesSelected={files => processCSVFile(files[0])}
+              label="CSV-Datei hier ablegen oder klicken"
+              hint="Trennzeichen: Komma oder Semikolon"
+            />
 
             {importStatus && (
               <p style={{ marginTop: '12px', fontSize: '13px', fontWeight: 500, color: 'var(--accent-primary)' }}>
@@ -2065,20 +2219,78 @@ const Settings = () => {
         )}
 
         {activeSettingsTab === 'contracts' && (
-          <div className="glass-panel">
-            <h3 style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '20px' }}>
-              <FileText size={24} color="var(--accent-secondary)" />
-              Vertragstext-Bausteine anpassen
-            </h3>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '14px', marginBottom: '24px' }}>
-              Hier können Sie die vordefinierten Rechtstexte und Boilerplates anpassen, die beim Drucken der Verträge automatisch verwendet werden.
-            </p>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+            {/* Sub-tab Switcher */}
+            <div style={{
+              display: 'flex',
+              gap: '8px',
+              padding: '6px',
+              background: 'rgba(15, 23, 42, 0.6)',
+              borderRadius: '10px',
+              border: '1px solid var(--border-color)',
+              width: 'fit-content'
+            }}>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setContractSubTab('modules')}
+                style={{
+                  background: contractSubTab === 'modules' ? 'linear-gradient(135deg, #00B8EC, #0077b6)' : 'transparent',
+                  color: contractSubTab === 'modules' ? '#fff' : 'var(--text-secondary)',
+                  border: 'none',
+                  padding: '8px 18px',
+                  borderRadius: '6px',
+                  fontWeight: 600,
+                  fontSize: '13px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  cursor: 'pointer',
+                  boxShadow: contractSubTab === 'modules' ? '0 2px 10px rgba(0, 184, 236, 0.3)' : 'none'
+                }}
+              >
+                <FileText size={16} />
+                Dynamische Textbausteine (Ratenkaufvertrag)
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setContractSubTab('legacy')}
+                style={{
+                  background: contractSubTab === 'legacy' ? 'rgba(255, 255, 255, 0.12)' : 'transparent',
+                  color: contractSubTab === 'legacy' ? 'var(--text-primary)' : 'var(--text-secondary)',
+                  border: 'none',
+                  padding: '8px 18px',
+                  borderRadius: '6px',
+                  fontWeight: 500,
+                  fontSize: '13px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  cursor: 'pointer'
+                }}
+              >
+                Legacy-Textfelder (Mietvertrag & Schnellvorlagen)
+              </button>
+            </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-              <div className="form-group">
-                <label style={{ fontWeight: 600, display: 'block', marginBottom: '8px' }}>
-                  1. Mietvertrag: Allgemeine Bedingungen (Mietvertrag & Leasing)
-                </label>
+            {contractSubTab === 'modules' ? (
+              <ContractTemplateModulesManager />
+            ) : (
+              <div className="glass-panel">
+                <h3 style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '20px' }}>
+                  <FileText size={24} color="var(--accent-secondary)" />
+                  Legacy Vertragstext-Bausteine
+                </h3>
+                <p style={{ color: 'var(--text-secondary)', fontSize: '14px', marginBottom: '24px' }}>
+                  Hier können Sie die früheren statischen Rechtstexte und Boilerplates anpassen.
+                </p>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+                  <div className="form-group">
+                    <label style={{ fontWeight: 600, display: 'block', marginBottom: '8px' }}>
+                      1. Mietvertrag: Allgemeine Bedingungen (Mietvertrag & Leasing)
+                    </label>
                 <textarea
                   className="form-control"
                   style={{ minHeight: '120px', fontFamily: 'monospace', fontSize: '13px', lineHeight: '1.5' }}
@@ -2292,6 +2504,8 @@ const Settings = () => {
             </div>
           </div>
         )}
+      </div>
+    )}
 
         {activeSettingsTab === 'backups' && (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '24px', alignItems: 'start' }}>
@@ -2352,12 +2566,14 @@ const Settings = () => {
                   </div>
                 </div>
 
-                <input 
-                  type="file" 
+                <DropZone
+                  variant="area"
                   accept=".zip,.db"
-                  className="form-control"
-                  onChange={e => setSelectedRestoreFile(e.target.files?.[0] || null)}
-                  required
+                  selectedFiles={selectedRestoreFile}
+                  onClearSelected={() => setSelectedRestoreFile(null)}
+                  onFilesSelected={files => setSelectedRestoreFile(files[0] || null)}
+                  label="Backup-Datei hier ablegen oder klicken"
+                  hint="Unterstützt .zip und .db Dateien"
                 />
 
                 <button 

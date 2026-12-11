@@ -16,6 +16,7 @@ import {
   Trash2,
   ExternalLink
 } from 'lucide-react';
+import { DropZone } from '../../components/DropZone';
 
 export default function MdrModels() {
   const [models, setModels] = useState<any[]>([]);
@@ -59,7 +60,8 @@ export default function MdrModels() {
         axios.get('/api/products').catch(() => ({ data: [] }))
       ]);
       setModels(modRes.data || []);
-      setProducts(prodRes.data || []);
+      const sortedProds = (prodRes.data || []).sort((a: any, b: any) => (a.name || '').localeCompare(b.name || '', 'de', { sensitivity: 'base' }));
+      setProducts(sortedProds);
     } catch (e) {
       console.error('Error fetching models', e);
     } finally {
@@ -523,11 +525,12 @@ export default function MdrModels() {
                 </div>
                 <div>
                   <label style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>Datei auswählen</label>
-                  <input 
-                    type="file" 
-                    className="form-control"
-                    onChange={e => setUploadFile(e.target.files?.[0] || null)}
-                    required
+                  <DropZone
+                    variant="compact"
+                    selectedFiles={uploadFile}
+                    onClearSelected={() => setUploadFile(null)}
+                    onFilesSelected={files => setUploadFile(files[0] || null)}
+                    label="Datei hier ablegen oder klicken"
                   />
                 </div>
                 <button 

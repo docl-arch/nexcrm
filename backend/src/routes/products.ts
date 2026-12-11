@@ -1,15 +1,40 @@
 import { Router } from 'express';
 import { prisma } from '../index';
+import { getTenantId, getTenantFilter } from '../utils/tenant';
+import path from 'path';
+import fs from 'fs';
 
 const router = Router();
 
 // Get all products
 router.get('/', async (req, res) => {
   try {
+    const tenantId = getTenantId(req);
     const products = await prisma.product.findMany({
-      include: { category: true, manufacturer: true }
+      where: getTenantFilter(tenantId),
+      include: { category: true, manufacturer: true },
+      orderBy: { name: 'asc' }
     });
-    res.json(products);
+
+    const attachments = await prisma.fileAttachment.findMany({
+      where: { entity_type: 'product_document' },
+      orderBy: { uploaded_at: 'desc' }
+    });
+
+    const docsByProduct = new Map<string, any[]>();
+    for (const att of attachments) {
+      const list = docsByProduct.get(att.entity_id) || [];
+      list.push(att);
+      docsByProduct.set(att.entity_id, list);
+    }
+
+    const productsWithDocs = products.map((p: any) => ({
+      ...p,
+      documents: docsByProduct.get(p.id) || []
+    }));
+
+    productsWithDocs.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'de', { sensitivity: 'base' }));
+    res.json(productsWithDocs);
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: 'Error fetching products' });
@@ -19,18 +44,52 @@ router.get('/', async (req, res) => {
 // Create a new product
 router.post('/', async (req, res) => {
   try {
-    const { category_id, manufacturer_id, sku, name, description, price, cost, stock_quantity, image_url } = req.body;
+    const tenantId = req.body.tenant_id || getTenantId(req);
+    let { category_id, manufacturer_id, sku, name, description, scope_of_delivery, price, cost, stock_quantity, image_url, hs_code } = req.body;
+
+    if (!sku || !String(sku).trim()) {
+      const allProducts = await prisma.product.findMany({
+        where: getTenantFilter(tenantId),
+        select: { sku: true }
+      });
+      let maxSku = 0;
+      for (const p of allProducts) {
+        const match = (p.sku || '').match(/\d+/);
+        if (match) {
+          const num = parseInt(match[0], 10);
+          if (!isNaN(num) && num > maxSku) {
+            maxSku = num;
+          }
+        }
+      }
+      sku = String(maxSku + 1).padStart(4, '0');
+    } else {
+      sku = String(sku).trim();
+      const existing = await prisma.product.findFirst({
+        where: {
+          ...getTenantFilter(tenantId),
+          sku
+        }
+      });
+      if (existing) {
+        return res.status(400).json({ error: `Ein Artikel mit der Artikel-Nr. "${sku}" existiert bereits für diesen Mandanten.` });
+      }
+    }
+
     const product = await prisma.product.create({
       data: {
         sku,
         name,
         description,
+        scope_of_delivery,
         price,
         cost,
         stock_quantity,
         image_url: image_url || null,
+        hs_code: hs_code || null,
         category_id: category_id || null,
-        manufacturer_id: manufacturer_id || null
+        manufacturer_id: manufacturer_id || null,
+        tenant_id: tenantId
       },
       include: { category: true, manufacturer: true }
     });
@@ -48,6 +107,8 @@ router.post('/bulk', async (req, res) => {
     if (!Array.isArray(productsData)) {
       return res.status(400).json({ error: 'Data must be an array of products' });
     }
+
+    const tenantId = req.body.tenant_id || getTenantId(req);
 
     // 1. Resolve Categories: find or create categories by name
     const uniqueCategoryNames = Array.from(new Set(
@@ -72,6 +133,7 @@ router.post('/bulk', async (req, res) => {
 
     // 2. Fetch existing SKUs to avoid duplication crashes on SQLite
     const existingProducts = await prisma.product.findMany({
+      where: getTenantFilter(tenantId),
       select: { sku: true }
     });
     const existingSkus = new Set(existingProducts.map(p => p.sku));
@@ -96,7 +158,8 @@ router.post('/bulk', async (req, res) => {
           price: parseFloat(p.price) || 0,
           cost: parseFloat(p.cost) || 0,
           stock_quantity: parseInt(p.stock_quantity) || 0,
-          category_id: category_id || null
+          category_id: category_id || null,
+          tenant_id: p.tenant_id || tenantId
         };
       })
     });
@@ -111,19 +174,41 @@ router.post('/bulk', async (req, res) => {
 router.put('/:id', async (req, res) => {
   console.log(`PUT /api/products/${req.params.id} called with payload:`, JSON.stringify(req.body, null, 2));
   try {
-    const { category_id, manufacturer_id, sku, name, description, price, cost, stock_quantity, image_url } = req.body;
+    const { category_id, manufacturer_id, sku, name, description, scope_of_delivery, price, cost, stock_quantity, image_url, hs_code } = req.body;
+    
+    if (sku && String(sku).trim()) {
+      const cleanSku = String(sku).trim();
+      const currentProduct = await prisma.product.findUnique({ where: { id: req.params.id } });
+      if (currentProduct) {
+        const targetTenant = req.body.tenant_id || currentProduct.tenant_id || 'doclaser';
+        const duplicate = await prisma.product.findFirst({
+          where: {
+            ...getTenantFilter(targetTenant),
+            sku: cleanSku,
+            id: { not: req.params.id }
+          }
+        });
+        if (duplicate) {
+          return res.status(400).json({ error: `Ein Artikel mit der Artikel-Nr. "${cleanSku}" existiert bereits für diesen Mandanten.` });
+        }
+      }
+    }
+
     const product = await prisma.product.update({
       where: { id: req.params.id },
       data: {
-        sku,
+        sku: sku ? String(sku).trim() : undefined,
         name,
         description,
+        scope_of_delivery,
         price: price !== undefined ? parseFloat(price) : undefined,
         cost: cost !== undefined ? parseFloat(cost) : undefined,
         stock_quantity: stock_quantity !== undefined ? parseInt(stock_quantity) : undefined,
         image_url: image_url === undefined ? undefined : (image_url || null),
+        hs_code: hs_code === undefined ? undefined : (hs_code || null),
         category_id: category_id === '' ? null : category_id,
-        manufacturer_id: manufacturer_id === '' ? null : manufacturer_id
+        manufacturer_id: manufacturer_id === '' ? null : manufacturer_id,
+        tenant_id: req.body.tenant_id !== undefined ? req.body.tenant_id : undefined
       },
       include: { category: true, manufacturer: true }
     });
@@ -148,10 +233,23 @@ router.delete('/:id', async (req, res) => {
       where: { product_id: id }
     });
 
-    if (soCount > 0 || poCount > 0) {
-      return res.status(400).json({ 
-        error: 'Das Produkt kann nicht gelöscht werden, da es bereits in Einkäufen oder Verkäufen verwendet wird.' 
+    // Delete associated documents
+    try {
+      const attachments = await prisma.fileAttachment.findMany({
+        where: { entity_type: 'product_document', entity_id: id }
       });
+      for (const att of attachments) {
+        const filename = path.basename(att.file_path);
+        const fullPath = path.join(__dirname, '../../uploads', filename);
+        if (fs.existsSync(fullPath)) {
+          try { fs.unlinkSync(fullPath); } catch (e) { /* ignore */ }
+        }
+      }
+      await prisma.fileAttachment.deleteMany({
+        where: { entity_type: 'product_document', entity_id: id }
+      });
+    } catch (e) {
+      console.warn('Error cleaning up product attachments:', e);
     }
 
     await prisma.product.delete({

@@ -16,7 +16,11 @@ import {
   Info,
   Clock,
   Sparkles,
-  ShoppingBag
+  ShoppingBag,
+  Plus,
+  Trash2,
+  Tag,
+  CreditCard
 } from 'lucide-react';
 
 interface Product {
@@ -38,6 +42,18 @@ interface Customer {
   country_code?: string;
 }
 
+export interface FinancingItem {
+  id: string;
+  productId: string;
+  customName: string;
+  sku?: string;
+  unitPrice: number;
+  quantity: number;
+  discountPercent: number; // e.g. 10 (%)
+  discountAmount: number;  // e.g. 150 (€)
+  downPayment: number;     // e.g. 500 (€)
+}
+
 export default function FinancingCalculator() {
   const navigate = useNavigate();
 
@@ -46,16 +62,28 @@ export default function FinancingCalculator() {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [loading, setLoading] = useState(true);
 
+  // Products / Items list
+  const [items, setItems] = useState<FinancingItem[]>([
+    {
+      id: 'item-1',
+      productId: '',
+      customName: '',
+      sku: '',
+      unitPrice: 0,
+      quantity: 1,
+      discountPercent: 0,
+      discountAmount: 0,
+      downPayment: 0
+    }
+  ]);
+
   // Selections & Inputs
-  const [selectedProductId, setSelectedProductId] = useState<string>('');
-  const [customProductName, setCustomProductName] = useState<string>('');
-  const [sellingPrice, setSellingPrice] = useState<number>(0);
   const [processingFee, setProcessingFee] = useState<number>(90); // Default: 90€ standard fee
   const [downPayment, setDownPayment] = useState<number>(0);
   const [selectedMonths, setSelectedMonths] = useState<number>(12); // Default: 12 months
   const [customMonthsInput, setCustomMonthsInput] = useState<string>('12');
   const [interestRate, setInterestRate] = useState<number>(0); // Default 0% (0%-Finanzierung)
-  const [isGrossPrice, setIsGrossPrice] = useState<boolean>(true); // Gross vs Net
+  const [isGrossPrice, setIsGrossPrice] = useState<boolean>(false); // Default: Netto (B2B)
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>('');
   const [copied, setCopied] = useState<boolean>(false);
 
@@ -69,7 +97,8 @@ export default function FinancingCalculator() {
           axios.get('/api/products'),
           axios.get('/api/customers')
         ]);
-        setProducts(prodRes.data || []);
+        const sorted = (prodRes.data || []).sort((a: any, b: any) => (a.name || '').localeCompare(b.name || '', 'de', { sensitivity: 'base' }));
+        setProducts(sorted);
         setCustomers(custRes.data || []);
       } catch (err) {
         console.error('Error loading master data for financing calculator:', err);
@@ -80,17 +109,118 @@ export default function FinancingCalculator() {
     fetchData();
   }, []);
 
-  // When product is selected, pre-fill price
-  const handleProductChange = (productId: string) => {
-    setSelectedProductId(productId);
-    const prod = products.find(p => p.id === productId);
-    if (prod) {
-      setCustomProductName(prod.name);
-      setSellingPrice(Number(prod.price) || 0);
+  // Add another product position
+  const handleAddItem = () => {
+    setItems(prev => [
+      ...prev,
+      {
+        id: `item-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+        productId: '',
+        customName: '',
+        sku: '',
+        unitPrice: 0,
+        quantity: 1,
+        discountPercent: 0,
+        discountAmount: 0,
+        downPayment: 0
+      }
+    ]);
+  };
+
+  // Remove a product position
+  const handleRemoveItem = (id: string) => {
+    if (items.length <= 1) {
+      setItems([{
+        id: `item-${Date.now()}`,
+        productId: '',
+        customName: '',
+        sku: '',
+        unitPrice: 0,
+        quantity: 1,
+        discountPercent: 0,
+        discountAmount: 0,
+        downPayment: 0
+      }]);
     } else {
-      setCustomProductName('');
-      setSellingPrice(0);
+      setItems(prev => prev.filter(item => item.id !== id));
     }
+  };
+
+  // Handle product dropdown selection for an item
+  const handleItemProductSelect = (id: string, productId: string) => {
+    const prod = products.find(p => p.id === productId);
+    setItems(prev => prev.map(item => {
+      if (item.id !== id) return item;
+      if (prod) {
+        const unitPrice = Number(prod.price) || 0;
+        const rawTotal = unitPrice * item.quantity;
+        const discountAmount = item.discountPercent > 0 
+          ? Math.round(rawTotal * (item.discountPercent / 100) * 100) / 100 
+          : Math.min(rawTotal, item.discountAmount);
+        return {
+          ...item,
+          productId: prod.id,
+          customName: prod.name,
+          sku: prod.sku || '',
+          unitPrice,
+          discountAmount
+        };
+      } else {
+        return {
+          ...item,
+          productId: '',
+          sku: ''
+        };
+      }
+    }));
+  };
+
+  // Handle changes to fields (quantity, unitPrice, discountPercent, discountAmount, downPayment, customName)
+  const handleItemFieldChange = (id: string, field: keyof FinancingItem, val: any) => {
+    setItems(prev => prev.map(item => {
+      if (item.id !== id) return item;
+      const updated = { ...item };
+
+      if (field === 'customName') {
+        updated.customName = val;
+        return updated;
+      }
+
+      if (field === 'quantity') {
+        const qty = Math.max(1, parseInt(val, 10) || 1);
+        updated.quantity = qty;
+        const rawTotal = qty * updated.unitPrice;
+        if (updated.discountPercent > 0) {
+          updated.discountAmount = Math.round(rawTotal * (updated.discountPercent / 100) * 100) / 100;
+        } else {
+          updated.discountAmount = Math.min(rawTotal, updated.discountAmount);
+        }
+      } else if (field === 'unitPrice') {
+        const price = Math.max(0, parseFloat(val) || 0);
+        updated.unitPrice = isNaN(parseFloat(val)) ? 0 : price;
+        const rawTotal = updated.quantity * updated.unitPrice;
+        if (updated.discountPercent > 0) {
+          updated.discountAmount = Math.round(rawTotal * (updated.discountPercent / 100) * 100) / 100;
+        } else {
+          updated.discountAmount = Math.min(rawTotal, updated.discountAmount);
+        }
+      } else if (field === 'discountPercent') {
+        const rawTotal = updated.quantity * updated.unitPrice;
+        const pct = Math.max(0, Math.min(100, parseFloat(val) || 0));
+        updated.discountPercent = isNaN(parseFloat(val)) ? 0 : pct;
+        updated.discountAmount = rawTotal > 0 ? Math.round(rawTotal * (pct / 100) * 100) / 100 : 0;
+      } else if (field === 'discountAmount') {
+        const rawTotal = updated.quantity * updated.unitPrice;
+        const amt = Math.max(0, parseFloat(val) || 0);
+        updated.discountAmount = isNaN(parseFloat(val)) ? 0 : amt;
+        updated.discountPercent = rawTotal > 0 ? Math.round(((amt / rawTotal) * 100) * 100) / 100 : 0;
+      } else if (field === 'downPayment') {
+        const dp = Math.max(0, parseFloat(val) || 0);
+        updated.downPayment = isNaN(parseFloat(val)) ? 0 : dp;
+      }
+
+      return updated;
+    }));
   };
 
   // When a quick-term button is clicked
@@ -108,18 +238,52 @@ export default function FinancingCalculator() {
     }
   };
 
+  // Aggregate items total, discount, down payment and selling price
+  const itemsSummary = useMemo(() => {
+    let subtotal = 0;
+    let totalDiscount = 0;
+    let finalSellingPrice = 0;
+    let totalItemDownPayment = 0;
+
+    items.forEach(it => {
+      const lineRaw = (it.unitPrice || 0) * (it.quantity || 1);
+      const discount = Math.min(lineRaw, it.discountAmount || 0);
+      const lineFinal = Math.max(0, lineRaw - discount);
+      const down = Math.min(lineFinal, Math.max(0, it.downPayment || 0));
+
+      subtotal += lineRaw;
+      totalDiscount += discount;
+      finalSellingPrice += lineFinal;
+      totalItemDownPayment += down;
+    });
+
+    return {
+      subtotal,
+      totalDiscount,
+      finalSellingPrice,
+      totalItemDownPayment
+    };
+  }, [items]);
+
   // Calculation logic
   const calculation = useMemo(() => {
-    const vk = Math.max(0, Number(sellingPrice) || 0);
+    const netVk = itemsSummary.finalSellingPrice;
+    const vatRate = 0.19;
+    const vatAmount = netVk * vatRate;
+    const grossVk = netVk + vatAmount;
+
+    // When isGrossPrice is true, effective VK includes 19% MwSt on top of net VK
+    const effectiveVk = isGrossPrice ? grossVk : netVk;
+
     const fee = Math.max(0, Number(processingFee) || 0);
-    const down = Math.max(0, Number(downPayment) || 0);
+    const totalDown = Math.max(0, itemsSummary.totalItemDownPayment + (Number(downPayment) || 0));
     const months = Math.max(1, selectedMonths || 1);
     const annualInterest = Math.max(0, Number(interestRate) || 0);
 
-    // Total financing principal = Selling Price + Standard Fee
-    const grossTotalWithoutInterest = vk + fee;
-    // Financed base = (Price + Fee) - Down Payment
-    const financedPrincipal = Math.max(0, grossTotalWithoutInterest - down);
+    // Total financing principal = Effective VK + Standard Fee
+    const grossTotalWithoutInterest = effectiveVk + fee;
+    // Financed base = (Price + Fee) - Total Down Payment
+    const financedPrincipal = Math.max(0, grossTotalWithoutInterest - totalDown);
 
     let monthlyRate = 0;
     let totalInterest = 0;
@@ -134,47 +298,47 @@ export default function FinancingCalculator() {
       const monthlyRatePct = (annualInterest / 100) / 12;
       monthlyRate = (financedPrincipal * monthlyRatePct * Math.pow(1 + monthlyRatePct, months)) / 
                     (Math.pow(1 + monthlyRatePct, months) - 1);
-      totalCost = down + (monthlyRate * months);
+      totalCost = totalDown + (monthlyRate * months);
       totalInterest = totalCost - grossTotalWithoutInterest;
     }
 
-    // Net and VAT breakdown
-    const netPrice = isGrossPrice ? (vk / 1.19) : vk;
-    const vatPrice = isGrossPrice ? (vk - netPrice) : (vk * 0.19);
-
     return {
-      sellingPrice: vk,
-      netPrice,
-      vatPrice,
+      sellingPrice: effectiveVk,
+      netPrice: netVk,
+      vatPrice: vatAmount,
+      grossPrice: grossVk,
       processingFee: fee,
-      downPayment: down,
+      downPayment: totalDown,
+      itemDownPayment: itemsSummary.totalItemDownPayment,
+      additionalDownPayment: Number(downPayment) || 0,
       financedPrincipal,
       monthlyRate,
       totalInterest,
       totalCost,
       months
     };
-  }, [sellingPrice, processingFee, downPayment, selectedMonths, interestRate, isGrossPrice]);
+  }, [itemsSummary.finalSellingPrice, itemsSummary.totalItemDownPayment, processingFee, downPayment, selectedMonths, interestRate, isGrossPrice]);
 
   // Comparison matrix for all standard terms
   const comparisonMatrix = useMemo(() => {
-    const vk = Math.max(0, Number(sellingPrice) || 0);
+    const netVk = itemsSummary.finalSellingPrice;
+    const effectiveVk = isGrossPrice ? (netVk * 1.19) : netVk;
     const fee = Math.max(0, Number(processingFee) || 0);
-    const down = Math.max(0, Number(downPayment) || 0);
+    const totalDown = Math.max(0, itemsSummary.totalItemDownPayment + (Number(downPayment) || 0));
     const annualInterest = Math.max(0, Number(interestRate) || 0);
-    const baseFinanced = Math.max(0, (vk + fee) - down);
+    const baseFinanced = Math.max(0, (effectiveVk + fee) - totalDown);
 
     return [6, 12, 18, 24, 36, 48].map(m => {
       let rate = 0;
       let total = 0;
       if (annualInterest === 0) {
         rate = baseFinanced / m;
-        total = vk + fee;
+        total = effectiveVk + fee;
       } else {
         const monthlyRatePct = (annualInterest / 100) / 12;
         rate = (baseFinanced * monthlyRatePct * Math.pow(1 + monthlyRatePct, m)) / 
                (Math.pow(1 + monthlyRatePct, m) - 1);
-        total = down + (rate * m);
+        total = totalDown + (rate * m);
       }
       return {
         months: m,
@@ -183,18 +347,33 @@ export default function FinancingCalculator() {
         fee
       };
     });
-  }, [sellingPrice, processingFee, downPayment, interestRate]);
+  }, [itemsSummary.finalSellingPrice, itemsSummary.totalItemDownPayment, processingFee, downPayment, interestRate, isGrossPrice]);
 
   // Copy calculation text to clipboard
   const handleCopySummary = () => {
-    const activeProd = products.find(p => p.id === selectedProductId);
-    const prodName = activeProd ? activeProd.name : (customProductName || 'Medizintechnisches Gerät');
-    
+    const lines = items.map((it, idx) => {
+      const name = it.customName || (products.find(p => p.id === it.productId)?.name) || `Produkt #${idx + 1}`;
+      const skuStr = it.sku ? ` (Art.-Nr. ${it.sku})` : '';
+      const lineRaw = (it.unitPrice || 0) * (it.quantity || 1);
+      const discount = Math.min(lineRaw, it.discountAmount || 0);
+      const discountStr = discount > 0 
+        ? ` [Rabatt: -€${discount.toFixed(2)} (${it.discountPercent.toFixed(1)}%)]` 
+        : '';
+      const downStr = it.downPayment > 0
+        ? ` [Anzahlung: €${Number(it.downPayment).toFixed(2)}]`
+        : '';
+      const lineFinal = Math.max(0, lineRaw - discount);
+      return `• ${it.quantity}x ${name}${skuStr}: €${lineFinal.toFixed(2)}${discountStr}${downStr}`;
+    }).join('\n');
+
     const text = 
-`Finanzierungsangebot für: ${prodName}
-VK-Preis: €${calculation.sellingPrice.toFixed(2)} ${isGrossPrice ? '(inkl. MwSt.)' : '(netto)'}
-Standard-Bearbeitungsgebühr: €${calculation.processingFee.toFixed(2)}
-Anzahlung: €${calculation.downPayment.toFixed(2)}
+`Finanzierungsangebot:
+${lines}
+----------------------------------------
+Zwischensumme: €${itemsSummary.subtotal.toFixed(2)}
+${itemsSummary.totalDiscount > 0 ? `Rabatt gesamt: -€${itemsSummary.totalDiscount.toFixed(2)}\n` : ''}${itemsSummary.totalItemDownPayment > 0 ? `Anzahlung Produkte: €${itemsSummary.totalItemDownPayment.toFixed(2)}\n` : ''}Netto-Verkaufspreis: €${calculation.netPrice.toFixed(2)}
+${isGrossPrice ? `+ 19% MwSt.: €${calculation.vatPrice.toFixed(2)}\nGesamt-VK (brutto inkl. MwSt.): €${calculation.sellingPrice.toFixed(2)}\n` : `Gesamt-VK (netto zzgl. 19% MwSt.): €${calculation.sellingPrice.toFixed(2)}\n`}Standard-Bearbeitungsgebühr: €${calculation.processingFee.toFixed(2)}
+Anzahlung gesamt: €${calculation.downPayment.toFixed(2)}
 Gesamtfinanzierungsbetrag: €${calculation.totalCost.toFixed(2)}
 Laufzeit: ${calculation.months} Monate
 Monatliche Rate: €${calculation.monthlyRate.toFixed(2)} / Monat
@@ -256,9 +435,9 @@ Zinssatz: ${interestRate.toFixed(1)}% p.a.`;
     }
 
     const selectedCust = customers.find(c => c.id === selectedCustomerId);
-    const activeProd = products.find(p => p.id === selectedProductId);
-    const prodTitle = activeProd ? activeProd.name : (customProductName || 'Medizinisches Lasersystem');
-    const sku = activeProd?.sku || '';
+    const prodTitle = items.length === 1 && (items[0].customName || products.find(p => p.id === items[0].productId)?.name)
+      ? (items[0].customName || products.find(p => p.id === items[0].productId)?.name || 'Medizintechnik-Paket')
+      : (items.length > 1 ? `${items.length} Produkte / Medizintechnik-Paket` : 'Medizintechnik-System');
 
     const printWin = window.open('', '_blank');
     if (!printWin) return;
@@ -273,6 +452,36 @@ Zinssatz: ${interestRate.toFixed(1)}% p.a.`;
         <td style="padding: 10px; border-bottom: 1px solid #e2e8f0; text-align: right;">€ ${item.totalCost.toFixed(2)}</td>
       </tr>
     `).join('');
+
+    // Build items table rows
+    const itemRowsHtml = items.map((it, idx) => {
+      const name = it.customName || (products.find(p => p.id === it.productId)?.name) || `Produkt #${idx + 1}`;
+      const skuStr = it.sku ? `<br/><span style="color: #64748b; font-size: 10px;">Art.-Nr. ${it.sku}</span>` : '';
+      const lineRaw = (it.unitPrice || 0) * (it.quantity || 1);
+      const discount = Math.min(lineRaw, it.discountAmount || 0);
+      const lineFinal = Math.max(0, lineRaw - discount);
+      const discountText = discount > 0 
+        ? `<span style="color: #b45309; font-weight: 600;">- € ${discount.toFixed(2)}</span><br/><span style="font-size: 9px; color: #64748b;">(${it.discountPercent.toFixed(1)}%)</span>` 
+        : '-';
+      const downPaymentText = (it.downPayment || 0) > 0
+        ? `<span style="color: #16a34a; font-weight: 600;">€ ${Number(it.downPayment).toFixed(2)}</span>`
+        : '-';
+
+      return `
+        <tr>
+          <td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0; text-align: center; color: #64748b;">${idx + 1}</td>
+          <td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0;">
+            <strong>${name}</strong>
+            ${skuStr}
+          </td>
+          <td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0; text-align: right;">${it.quantity}</td>
+          <td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0; text-align: right;">€ ${(it.unitPrice || 0).toFixed(2)}</td>
+          <td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0; text-align: right;">${discountText}</td>
+          <td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0; text-align: right;">${downPaymentText}</td>
+          <td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0; text-align: right; font-weight: 600;">€ ${lineFinal.toFixed(2)}</td>
+        </tr>
+      `;
+    }).join('');
 
     const html = `
       <!DOCTYPE html>
@@ -332,28 +541,74 @@ Zinssatz: ${interestRate.toFixed(1)}% p.a.`;
         ` : ''}
 
         <div class="card-box">
-          <table style="width: 100%; border-collapse: collapse;">
-            <tr>
-              <td style="padding: 6px 0; color: #64748b; width: 40%;">Ausgewähltes Produkt:</td>
-              <td style="padding: 6px 0; font-weight: 700; font-size: 14px; color: #0f172a;">${prodTitle} ${sku ? `(Art.-Nr. ${sku})` : ''}</td>
-            </tr>
-            <tr>
-              <td style="padding: 6px 0; color: #64748b;">Verkaufspreis (VK-Preis):</td>
-              <td style="padding: 6px 0; font-weight: 600;">€ ${calculation.sellingPrice.toFixed(2)} ${isGrossPrice ? '(brutto inkl. 19% MwSt.)' : '(netto zzgl. 19% MwSt.)'}</td>
-            </tr>
-            <tr>
-              <td style="padding: 6px 0; color: #64748b;">Standard-Bearbeitungsgebühr:</td>
-              <td style="padding: 6px 0; font-weight: 600;">€ ${calculation.processingFee.toFixed(2)}</td>
-            </tr>
-            ${calculation.downPayment > 0 ? `
+          <div style="font-size: 12px; font-weight: 700; text-transform: uppercase; color: #0284c7; margin-bottom: 10px; border-bottom: 1px solid #cbd5e1; padding-bottom: 6px;">
+            Kalkulierte Produkte & Positionen
+          </div>
+          <table style="width: 100%; border-collapse: collapse; margin-bottom: 12px; font-size: 11px;">
+            <thead>
+              <tr style="background: #f1f5f9; font-size: 10px; text-transform: uppercase; color: #475569;">
+                <th style="padding: 6px 8px; text-align: center; width: 30px;">Pos.</th>
+                <th style="padding: 6px 8px; text-align: left;">Bezeichnung / Artikel</th>
+                <th style="padding: 6px 8px; text-align: right; width: 45px;">Menge</th>
+                <th style="padding: 6px 8px; text-align: right; width: 80px;">Einzelpreis</th>
+                <th style="padding: 6px 8px; text-align: right; width: 75px;">Rabatt</th>
+                <th style="padding: 6px 8px; text-align: right; width: 75px;">Anzahlung</th>
+                <th style="padding: 6px 8px; text-align: right; width: 85px;">Gesamt</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${itemRowsHtml}
+            </tbody>
+          </table>
+
+          <table style="width: 100%; border-collapse: collapse; border-top: 1px solid #cbd5e1; padding-top: 6px; font-size: 12px;">
+            ${itemsSummary.totalDiscount > 0 ? `
               <tr>
-                <td style="padding: 6px 0; color: #64748b;">Vereinbarte Anzahlung:</td>
-                <td style="padding: 6px 0; font-weight: 600; color: #16a34a;">- € ${calculation.downPayment.toFixed(2)}</td>
+                <td style="padding: 4px 0; color: #64748b; width: 60%;">Zwischensumme Positionen:</td>
+                <td style="padding: 4px 0; text-align: right; font-weight: 600;">€ ${itemsSummary.subtotal.toFixed(2)}</td>
+              </tr>
+              <tr>
+                <td style="padding: 4px 0; color: #64748b;">Gesamtrabatt:</td>
+                <td style="padding: 4px 0; text-align: right; font-weight: 600; color: #b45309;">- € ${itemsSummary.totalDiscount.toFixed(2)}</td>
               </tr>
             ` : ''}
             <tr>
-              <td style="padding: 6px 0; color: #64748b;">Finanzierungszinssatz:</td>
-              <td style="padding: 6px 0; font-weight: 600;">${interestRate > 0 ? `${interestRate.toFixed(1)}% p.a.` : '0,0% Aktions-Finanzierung'}</td>
+              <td style="padding: 4px 0; color: #64748b; width: 60%;">Netto-Verkaufspreis:</td>
+              <td style="padding: 4px 0; text-align: right; font-weight: 600;">€ ${calculation.netPrice.toFixed(2)}</td>
+            </tr>
+            ${isGrossPrice ? `
+              <tr>
+                <td style="padding: 4px 0; color: #64748b;">+ 19% Mehrwertsteuer:</td>
+                <td style="padding: 4px 0; text-align: right; font-weight: 600; color: #475569;">+ € ${calculation.vatPrice.toFixed(2)}</td>
+              </tr>
+              <tr>
+                <td style="padding: 4px 0; color: #64748b; font-weight: 600;">Verkaufspreis gesamt (brutto inkl. MwSt.):</td>
+                <td style="padding: 4px 0; text-align: right; font-weight: 700; font-size: 13px; color: #0f172a;">€ ${calculation.sellingPrice.toFixed(2)}</td>
+              </tr>
+            ` : `
+              <tr>
+                <td style="padding: 4px 0; color: #64748b; font-weight: 600;">Verkaufspreis gesamt (netto zzgl. 19% MwSt.):</td>
+                <td style="padding: 4px 0; text-align: right; font-weight: 700; font-size: 13px; color: #0f172a;">€ ${calculation.sellingPrice.toFixed(2)}</td>
+              </tr>
+            `}
+            <tr>
+              <td style="padding: 4px 0; color: #64748b;">Standard-Bearbeitungsgebühr:</td>
+              <td style="padding: 4px 0; text-align: right; font-weight: 600;">€ ${calculation.processingFee.toFixed(2)}</td>
+            </tr>
+            ${calculation.downPayment > 0 ? `
+              <tr>
+                <td style="padding: 4px 0; color: #64748b;">Vereinbarte Anzahlung:</td>
+                <td style="padding: 4px 0; text-align: right; font-weight: 600; color: #16a34a;">
+                  - € ${calculation.downPayment.toFixed(2)}
+                  ${itemsSummary.totalItemDownPayment > 0 && calculation.additionalDownPayment > 0 
+                    ? `<span style="font-size: 10px; color: #64748b; font-weight: normal;">(Produkte: € ${itemsSummary.totalItemDownPayment.toFixed(2)} + Pauschal: € ${calculation.additionalDownPayment.toFixed(2)})</span>` 
+                    : ''}
+                </td>
+              </tr>
+            ` : ''}
+            <tr>
+              <td style="padding: 4px 0; color: #64748b;">Finanzierungszinssatz:</td>
+              <td style="padding: 4px 0; text-align: right; font-weight: 600;">${interestRate > 0 ? `${interestRate.toFixed(1)}% p.a.` : '0,0% Aktions-Finanzierung'}</td>
             </tr>
           </table>
         </div>
@@ -382,8 +637,13 @@ Zinssatz: ${interestRate.toFixed(1)}% p.a.`;
           </tbody>
         </table>
 
-        <div style="margin-top: 40px; padding: 15px; background: #fafafa; border: 1px dashed #cbd5e1; border-radius: 6px; font-size: 11px; color: #64748b;">
-          <strong>Hinweise:</strong> Dieses Finanzierungsangebot ist freibleibend und unverbindlich. Die Standard-Bearbeitungsgebühr in Höhe von 90,00 € ist in den Gesamtkosten enthalten. Vorbehaltlich einer Bonitätsprüfung.
+        <div style="margin-top: 25px; padding: 12px 15px; background: #fafafa; border: 1px dashed #cbd5e1; border-radius: 6px; font-size: 11px; color: #475569; line-height: 1.5;">
+          <div style="margin-bottom: 6px;">
+            <strong>Hinweise:</strong> Dieses Finanzierungsangebot ist freibleibend und unverbindlich. Die Standard-Bearbeitungsgebühr in Höhe von 90,00 € ist in den Gesamtkosten enthalten. Vorbehaltlich einer Bonitätsprüfung.
+          </div>
+          <div>
+            <strong>Bürgschaft &amp; Nachweise bei Ratenzahlung:</strong> Sollte es zu einem Kaufvertrag mit Ratenzahlung kommen, ist eine Bürgschaft erforderlich. In diesem Fall benötigen wir das Bürgschaftsformular ausgefüllt und unterschrieben im Original sowie eine Kopie Ihres Personalausweises. Alternativ genügen eine Kopie Ihres Reisepasses und eine Meldebescheinigung. Dieselben Unterlagen benötigen wir dann auch vom Bürgen.
+          </div>
         </div>
 
         <div style="display: flex; justify-content: space-between; margin-top: 60px;">
@@ -466,74 +726,303 @@ Zinssatz: ${interestRate.toFixed(1)}% p.a.`;
           
           {/* Card 1: Product Selection & Price */}
           <div className="card" style={{ padding: '24px' }}>
-            <h3 style={{ margin: '0 0 16px 0', fontSize: '16px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <Package size={18} color="var(--accent-primary)" />
-              1. Produktauswahl & Verkaufspreis
-            </h3>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '8px' }}>
+              <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Package size={18} color="var(--accent-primary)" />
+                1. Produktauswahl & Positionen ({items.length} {items.length === 1 ? 'Position' : 'Positionen'})
+              </h3>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={handleAddItem}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '6px 12px',
+                  fontSize: '12px',
+                  color: 'var(--accent-primary)',
+                  borderColor: 'rgba(59, 130, 246, 0.4)'
+                }}
+              >
+                <Plus size={14} />
+                Produkt hinzufügen
+              </button>
+            </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '6px', color: 'var(--text-secondary)' }}>
-                  ERP-Produkt auswählen (optional):
-                </label>
-                <select 
-                  className="form-control"
-                  value={selectedProductId}
-                  onChange={e => handleProductChange(e.target.value)}
-                  style={{ width: '100%', height: '42px' }}
-                >
-                  <option value="">-- Manuelle Produkteingabe / Eigenes Angebot --</option>
-                  {products.map(p => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} {p.sku ? `(Art.-Nr. ${p.sku})` : ''} - €{Number(p.price).toFixed(2)}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {items.map((item, index) => {
+                const lineRaw = (item.unitPrice || 0) * (item.quantity || 1);
+                const discount = Math.min(lineRaw, item.discountAmount || 0);
+                const lineFinal = Math.max(0, lineRaw - discount);
 
-              <div>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '6px', color: 'var(--text-secondary)' }}>
-                  Produktbezeichnung / Freitext:
-                </label>
-                <input 
-                  type="text"
-                  className="form-control"
-                  placeholder="z.B. 4W Zeus KI Diodenlaser oder Medizintechnik-Paket"
-                  value={customProductName}
-                  onChange={e => setCustomProductName(e.target.value)}
-                  style={{ width: '100%', height: '40px' }}
-                />
-              </div>
+                return (
+                  <div 
+                    key={item.id} 
+                    style={{
+                      background: 'rgba(255, 255, 255, 0.02)',
+                      border: '1px solid var(--border-color)',
+                      borderRadius: '8px',
+                      padding: '16px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '12px'
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <span style={{ 
+                          width: '20px', height: '20px', borderRadius: '50%', background: 'rgba(59, 130, 246, 0.2)', 
+                          color: 'var(--accent-primary)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '11px', fontWeight: 800
+                        }}>
+                          {index + 1}
+                        </span>
+                        Position #{index + 1}
+                        {item.sku && <span style={{ fontSize: '11px', color: 'var(--text-secondary)', fontWeight: 500 }}>({item.sku})</span>}
+                      </span>
+                      {items.length > 1 && (
+                        <button
+                          type="button"
+                          className="btn"
+                          onClick={() => handleRemoveItem(item.id)}
+                          title="Position entfernen"
+                          style={{
+                            background: 'rgba(239, 68, 68, 0.1)',
+                            color: 'var(--danger)',
+                            border: '1px solid rgba(239, 68, 68, 0.25)',
+                            padding: '3px 8px',
+                            fontSize: '11px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          <Trash2 size={12} />
+                          Entfernen
+                        </button>
+                      )}
+                    </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '12px' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '6px', color: 'var(--text-secondary)' }}>
-                    Verkaufspreis (VK-Preis in €) *bearbeitbar*:
-                  </label>
-                  <div style={{ position: 'relative' }}>
-                    <span style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', fontWeight: 700, color: 'var(--text-secondary)' }}>€</span>
-                    <input 
-                      type="number"
-                      step="0.01"
-                      className="form-control"
-                      value={sellingPrice || ''}
-                      onChange={e => setSellingPrice(parseFloat(e.target.value) || 0)}
-                      placeholder="0.00"
-                      style={{ paddingLeft: '32px', height: '42px', fontWeight: 700, fontSize: '16px', color: 'var(--accent-primary)' }}
-                    />
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '10px' }}>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, marginBottom: '4px', color: 'var(--text-secondary)' }}>
+                          ERP-Produkt auswählen:
+                        </label>
+                        <select
+                          className="form-control"
+                          value={item.productId}
+                          onChange={e => handleItemProductSelect(item.id, e.target.value)}
+                          style={{ width: '100%', height: '38px', fontSize: '13px' }}
+                        >
+                          <option value="">-- Freie Eingabe / Manuell --</option>
+                          {products.map(p => (
+                            <option key={p.id} value={p.id}>
+                              {p.name} {p.sku ? `(${p.sku})` : ''} - €{Number(p.price).toFixed(2)}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, marginBottom: '4px', color: 'var(--text-secondary)' }}>
+                          Produktbezeichnung / Freitext:
+                        </label>
+                        <input
+                          type="text"
+                          className="form-control"
+                          placeholder="z.B. Zeus Diodenlaser oder Handstück"
+                          value={item.customName}
+                          onChange={e => handleItemFieldChange(item.id, 'customName', e.target.value)}
+                          style={{ width: '100%', height: '38px', fontSize: '13px' }}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Quantity, Unit Price, Discounts, Down Payment, and Row Total */}
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(105px, 1fr))', gap: '10px', alignItems: 'end' }}>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, marginBottom: '4px', color: 'var(--text-secondary)' }}>
+                          Menge:
+                        </label>
+                        <input
+                          type="number"
+                          min="1"
+                          inputMode="numeric"
+                          className="form-control"
+                          value={item.quantity}
+                          onChange={e => handleItemFieldChange(item.id, 'quantity', e.target.value)}
+                          style={{ width: '100%', height: '38px', fontWeight: 600 }}
+                        />
+                      </div>
+
+                      <div>
+                        <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, marginBottom: '4px', color: 'var(--text-secondary)' }}>
+                          Einzelpreis (€):
+                        </label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          inputMode="decimal"
+                          className="form-control"
+                          value={item.unitPrice || ''}
+                          placeholder="0.00"
+                          onChange={e => handleItemFieldChange(item.id, 'unitPrice', e.target.value)}
+                          style={{ width: '100%', height: '38px', fontWeight: 600 }}
+                        />
+                      </div>
+
+                      <div>
+                        <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, marginBottom: '4px', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '3px' }}>
+                          <Percent size={11} color="var(--warning)" /> Rabatt (%):
+                        </label>
+                        <input
+                          type="number"
+                          step="0.5"
+                          min="0"
+                          max="100"
+                          inputMode="decimal"
+                          className="form-control"
+                          value={item.discountPercent ? Number(item.discountPercent.toFixed(2)) : ''}
+                          placeholder="0.0%"
+                          onChange={e => handleItemFieldChange(item.id, 'discountPercent', e.target.value)}
+                          style={{ width: '100%', height: '38px', color: item.discountPercent > 0 ? 'var(--warning)' : undefined, fontWeight: item.discountPercent > 0 ? 600 : 400 }}
+                        />
+                      </div>
+
+                      <div>
+                        <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, marginBottom: '4px', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '3px' }}>
+                          <Tag size={11} color="var(--warning)" /> Rabatt (€):
+                        </label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          inputMode="decimal"
+                          className="form-control"
+                          value={item.discountAmount ? Number(item.discountAmount.toFixed(2)) : ''}
+                          placeholder="0.00 €"
+                          onChange={e => handleItemFieldChange(item.id, 'discountAmount', e.target.value)}
+                          style={{ width: '100%', height: '38px', color: item.discountAmount > 0 ? 'var(--warning)' : undefined, fontWeight: item.discountAmount > 0 ? 600 : 400 }}
+                        />
+                      </div>
+
+                      <div>
+                        <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, marginBottom: '4px', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '3px' }}>
+                          <CreditCard size={11} color="var(--success)" /> Anzahlung (€):
+                        </label>
+                        <input
+                          type="number"
+                          step="10"
+                          min="0"
+                          inputMode="decimal"
+                          className="form-control"
+                          value={item.downPayment ? Number(item.downPayment) : ''}
+                          placeholder="0.00 €"
+                          onChange={e => handleItemFieldChange(item.id, 'downPayment', e.target.value)}
+                          style={{ width: '100%', height: '38px', color: item.downPayment > 0 ? 'var(--success)' : undefined, fontWeight: item.downPayment > 0 ? 600 : 400 }}
+                        />
+                      </div>
+
+                      <div style={{ textAlign: 'right', paddingBottom: '2px' }}>
+                        <span style={{ display: 'block', fontSize: '10px', textTransform: 'uppercase', color: 'var(--text-secondary)', marginBottom: '2px' }}>
+                          Zeilensumme
+                        </span>
+                        <span style={{ fontSize: '15px', fontWeight: 700, color: 'var(--accent-primary)' }}>
+                          € {lineFinal.toFixed(2)}
+                        </span>
+                        {item.downPayment > 0 && (
+                          <span style={{ display: 'block', fontSize: '10px', color: 'var(--success)', marginTop: '1px' }}>
+                            (- € {Number(item.downPayment).toFixed(2)} Anz.)
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+
+              {/* Add item button */}
+              <button
+                type="button"
+                className="btn"
+                onClick={handleAddItem}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '8px',
+                  padding: '10px 16px',
+                  border: '1px dashed var(--accent-primary)',
+                  borderRadius: '8px',
+                  color: 'var(--accent-primary)',
+                  background: 'rgba(59, 130, 246, 0.05)',
+                  fontWeight: 600,
+                  fontSize: '13px',
+                  cursor: 'pointer'
+                }}
+              >
+                <Plus size={16} />
+                Weiteres Produkt hinzufügen
+              </button>
+
+              {/* Subtotal, Total Discount & Gross/Net switch */}
+              <div style={{
+                background: 'rgba(255, 255, 255, 0.03)',
+                border: '1px solid var(--border-color)',
+                borderRadius: '8px',
+                padding: '14px 16px',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: '14px',
+                marginTop: '4px'
+              }}>
+                <div style={{ display: 'flex', gap: '20px', flexWrap: 'wrap', fontSize: '13px', alignItems: 'center' }}>
+                  <div>
+                    <span style={{ color: 'var(--text-secondary)' }}>Zwischensumme: </span>
+                    <span style={{ fontWeight: 600 }}>€ {itemsSummary.subtotal.toFixed(2)}</span>
+                  </div>
+                  {itemsSummary.totalDiscount > 0 && (
+                    <div>
+                      <span style={{ color: 'var(--text-secondary)' }}>Rabatt gesamt: </span>
+                      <span style={{ fontWeight: 700, color: 'var(--warning)' }}>- € {itemsSummary.totalDiscount.toFixed(2)}</span>
+                    </div>
+                  )}
+                  {itemsSummary.totalItemDownPayment > 0 && (
+                    <div>
+                      <span style={{ color: 'var(--text-secondary)' }}>Anzahlung Produkte: </span>
+                      <span style={{ fontWeight: 700, color: 'var(--success)' }}>€ {itemsSummary.totalItemDownPayment.toFixed(2)}</span>
+                    </div>
+                  )}
+                  {isGrossPrice && (
+                    <div>
+                      <span style={{ color: 'var(--text-secondary)' }}>+ 19% MwSt: </span>
+                      <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+                        € {calculation.vatPrice.toFixed(2)}
+                      </span>
+                    </div>
+                  )}
+                  <div>
+                    <span style={{ color: 'var(--text-secondary)' }}>Gesamt-VK: </span>
+                    <span style={{ fontWeight: 700, fontSize: '15px', color: 'var(--accent-primary)' }}>
+                      € {calculation.sellingPrice.toFixed(2)}
+                    </span>
+                    <span style={{ fontSize: '11px', color: 'var(--text-secondary)', marginLeft: '4px' }}>
+                      ({isGrossPrice ? 'brutto inkl. MwSt.' : 'netto'})
+                    </span>
                   </div>
                 </div>
 
-                <div>
-                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '6px', color: 'var(--text-secondary)' }}>
-                    Preisauszeichnung:
-                  </label>
-                  <div style={{ display: 'flex', height: '42px', borderRadius: '8px', overflow: 'hidden', border: '1px solid var(--border-color)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <span style={{ fontSize: '12px', color: 'var(--text-secondary)', fontWeight: 600 }}>Preisauszeichnung:</span>
+                  <div style={{ display: 'flex', height: '34px', borderRadius: '6px', overflow: 'hidden', border: '1px solid var(--border-color)' }}>
                     <button 
                       type="button"
                       onClick={() => setIsGrossPrice(true)}
                       style={{
-                        flex: 1, border: 'none', cursor: 'pointer', fontSize: '12px', fontWeight: 600,
+                        padding: '0 12px', border: 'none', cursor: 'pointer', fontSize: '12px', fontWeight: 600,
                         background: isGrossPrice ? 'var(--accent-primary)' : 'rgba(255,255,255,0.05)',
                         color: isGrossPrice ? '#fff' : 'var(--text-secondary)'
                       }}
@@ -544,7 +1033,7 @@ Zinssatz: ${interestRate.toFixed(1)}% p.a.`;
                       type="button"
                       onClick={() => setIsGrossPrice(false)}
                       style={{
-                        flex: 1, border: 'none', cursor: 'pointer', fontSize: '12px', fontWeight: 600,
+                        padding: '0 12px', border: 'none', cursor: 'pointer', fontSize: '12px', fontWeight: 600,
                         background: !isGrossPrice ? 'var(--accent-primary)' : 'rgba(255,255,255,0.05)',
                         color: !isGrossPrice ? '#fff' : 'var(--text-secondary)'
                       }}
@@ -554,6 +1043,7 @@ Zinssatz: ${interestRate.toFixed(1)}% p.a.`;
                   </div>
                 </div>
               </div>
+
             </div>
           </div>
 
@@ -662,17 +1152,23 @@ Zinssatz: ${interestRate.toFixed(1)}% p.a.`;
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', paddingTop: '10px', borderTop: '1px solid var(--border-color)' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '6px', color: 'var(--text-secondary)' }}>
-                    Optionale Anzahlung (€):
+                    {itemsSummary.totalItemDownPayment > 0 ? 'Zusätzliche Anzahlung (€):' : 'Optionale Anzahlung (€):'}
                   </label>
                   <input 
                     type="number"
                     step="10"
+                    inputMode="decimal"
                     className="form-control"
                     value={downPayment || ''}
                     onChange={e => setDownPayment(parseFloat(e.target.value) || 0)}
                     placeholder="0.00"
                     style={{ height: '40px' }}
                   />
+                  {itemsSummary.totalItemDownPayment > 0 && (
+                    <div style={{ fontSize: '11px', color: 'var(--success)', marginTop: '4px' }}>
+                      Inkl. € {itemsSummary.totalItemDownPayment.toFixed(2)} aus Produktpositionen (Gesamtanzahlung: € {calculation.downPayment.toFixed(2)})
+                    </div>
+                  )}
                 </div>
 
                 <div>
@@ -764,9 +1260,39 @@ Zinssatz: ${interestRate.toFixed(1)}% p.a.`;
             {/* Detailed summary rows */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '16px', fontSize: '13px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span style={{ color: 'var(--text-secondary)' }}>Produkt-VK-Preis:</span>
-                <span style={{ fontWeight: 600 }}>€ {calculation.sellingPrice.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                <span style={{ color: 'var(--text-secondary)' }}>Zwischensumme ({items.length} {items.length === 1 ? 'Position' : 'Positionen'}):</span>
+                <span style={{ fontWeight: 600 }}>€ {itemsSummary.subtotal.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
               </div>
+
+              {itemsSummary.totalDiscount > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span style={{ color: 'var(--text-secondary)' }}>Rabatt gesamt:</span>
+                  <span style={{ fontWeight: 600, color: 'var(--warning)' }}>- € {itemsSummary.totalDiscount.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                </div>
+              )}
+
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: 'var(--text-secondary)' }}>Netto-Verkaufspreis:</span>
+                <span style={{ fontWeight: 600 }}>€ {calculation.netPrice.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+              </div>
+
+              {isGrossPrice ? (
+                <>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <span style={{ color: 'var(--text-secondary)' }}>+ 19% Mehrwertsteuer:</span>
+                    <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>+ € {calculation.vatPrice.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>Gesamter Produkt-VK (brutto):</span>
+                    <span style={{ fontWeight: 700, color: 'var(--accent-primary)' }}>€ {calculation.sellingPrice.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                  </div>
+                </>
+              ) : (
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>Gesamter Produkt-VK (netto):</span>
+                  <span style={{ fontWeight: 700, color: 'var(--accent-primary)' }}>€ {calculation.sellingPrice.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                </div>
+              )}
 
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span style={{ color: 'var(--text-secondary)' }}>Standard-Bearbeitungsgebühr:</span>
@@ -775,7 +1301,9 @@ Zinssatz: ${interestRate.toFixed(1)}% p.a.`;
 
               {calculation.downPayment > 0 && (
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span style={{ color: 'var(--text-secondary)' }}>Anzahlung:</span>
+                  <span style={{ color: 'var(--text-secondary)' }}>
+                    Anzahlung {itemsSummary.totalItemDownPayment > 0 && calculation.additionalDownPayment > 0 ? '(Produkte + Extra)' : ''}:
+                  </span>
                   <span style={{ fontWeight: 600, color: 'var(--success)' }}>- € {calculation.downPayment.toFixed(2)}</span>
                 </div>
               )}

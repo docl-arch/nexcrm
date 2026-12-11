@@ -1,5 +1,9 @@
 import { Router } from 'express';
 import { prisma } from '../index';
+import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
+
+const JWT_SECRET = process.env.JWT_SECRET || 'nexcrm-fallback-secret-key-2026';
 
 const router = Router();
 
@@ -41,14 +45,16 @@ router.post('/', async (req, res) => {
       return res.status(400).json({ error: 'Ein Benutzer mit dieser E-Mail existiert bereits' });
     }
 
+    const hashedPassword = await bcrypt.hash(password, 10);
+
     const user = await prisma.user.create({
       data: {
         name,
         email,
-        password_hash: password, // In der Praxis verschlüsseln, hier direkt als Hash/String gespeichert
+        password_hash: hashedPassword,
         role: role || 'user',
         userGroup: userGroup || 'Keine',
-        permissions: permissions || 'dashboard,customers,leads,products,kanban,procurement,sales,calendar,timetracking,nextcloud,ai,settings'
+        permissions: permissions || 'dashboard,customers,leads,products,kanban,procurement,sales,accounting,calendar,timetracking,nextcloud,ai,settings'
       }
     });
 
@@ -81,7 +87,7 @@ router.put('/:id', async (req, res) => {
     };
 
     if (password && password.trim() !== '') {
-      data.password_hash = password; // Plain text to match existing auth style
+      data.password_hash = await bcrypt.hash(password, 10);
     }
 
     const updatedUser = await prisma.user.update({
@@ -147,17 +153,54 @@ router.post('/login', async (req, res) => {
       }
     });
 
-    if (!user || user.password_hash !== password) {
+    if (!user) {
       return res.status(401).json({ error: 'Ungültiger Benutzername/E-Mail oder Passwort' });
     }
 
+    // Check if the password matches the hash
+    let isValidPassword = false;
+    let needsMigration = false;
+
+    if (user.password_hash.startsWith('$2a$') || user.password_hash.startsWith('$2b$')) {
+      // It's a bcrypt hash
+      isValidPassword = await bcrypt.compare(password, user.password_hash);
+    } else {
+      // Plain text check (transparent migration)
+      if (user.password_hash === password) {
+        isValidPassword = true;
+        needsMigration = true;
+      }
+    }
+
+    if (!isValidPassword) {
+      return res.status(401).json({ error: 'Ungültiger Benutzername/E-Mail oder Passwort' });
+    }
+
+    // Migrate password to bcrypt if needed
+    if (needsMigration) {
+      const hashedMigratedPassword = await bcrypt.hash(password, 10);
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { password_hash: hashedMigratedPassword }
+      });
+    }
+
+    const token = jwt.sign(
+      { userId: user.id, role: user.role },
+      JWT_SECRET,
+      { expiresIn: '7d' }
+    );
+
     res.json({
-      id: user.id,
-      name: user.name,
-      email: user.email,
-      role: user.role,
-      userGroup: user.userGroup,
-      permissions: user.permissions
+      token,
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        userGroup: user.userGroup,
+        permissions: user.permissions
+      }
     });
   } catch (error) {
     console.error(error);
@@ -172,14 +215,15 @@ const ensureAdminUserExists = async () => {
       where: { email: 'admin@nexcrm.de' }
     });
     if (!adminByEmail) {
+      const adminHash = await bcrypt.hash('admin', 10);
       await prisma.user.create({
         data: {
           name: 'admin',
           email: 'admin@nexcrm.de',
-          password_hash: 'admin',
+          password_hash: adminHash,
           role: 'admin',
           userGroup: 'Geschäftsleitung',
-          permissions: 'dashboard,customers,leads,products,kanban,procurement,sales,contracts,calendar,timetracking,nextcloud,ai,settings'
+          permissions: 'dashboard,customers,leads,products,kanban,procurement,sales,accounting,contracts,calendar,timetracking,nextcloud,ai,settings'
         }
       });
       console.log('Seeded default admin user: admin / admin');
@@ -194,6 +238,11 @@ const ensureAdminUserExists = async () => {
       
       if (adminByEmail.permissions && !adminByEmail.permissions.includes('contracts')) {
         updateData.permissions = adminByEmail.permissions + ',contracts';
+        updated = true;
+      }
+      
+      if (adminByEmail.permissions && !adminByEmail.permissions.includes('accounting')) {
+        updateData.permissions = (updateData.permissions || adminByEmail.permissions) + ',accounting';
         updated = true;
       }
 

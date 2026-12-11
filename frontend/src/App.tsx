@@ -1,18 +1,25 @@
 import { useState, useEffect } from 'react';
 import axios from 'axios';
 
-// Global request interceptor to attach JWT token only to internal API requests
+// Global request interceptor to attach JWT token and active tenant only to internal API requests
 axios.interceptors.request.use((config) => {
   const token = localStorage.getItem('token');
+  const tenant = localStorage.getItem('nexcrm_tenant') || 'doclaser';
   const url = config.url || '';
   const isInternal = url.startsWith('/') || (typeof window !== 'undefined' && url.startsWith(window.location.origin));
-  if (token && isInternal) {
-    config.headers.Authorization = `Bearer ${token}`;
+  if (isInternal) {
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}`;
+    }
+    config.headers['x-tenant-id'] = tenant;
   }
   return config;
 });
 import { BrowserRouter as Router, Routes, Route, NavLink } from 'react-router-dom';
 import { LayoutDashboard, Users, Package, KanbanSquare, Settings as SettingsIcon, Sun, Moon, Truck, UserPlus, ShoppingBag, Clock, Cloud, Sparkles, Calendar, LogOut, Shield, ShieldCheck, FileText, Database, ChevronDown, ChevronRight, ShoppingCart, Folder, FolderOpen, Key, Lock, Server, Receipt, Calculator, FileSpreadsheet, DollarSign, Award, FileCheck, Globe } from 'lucide-react';
+import { TenantProvider } from './context/TenantContext';
+import { TenantSwitcher } from './components/TenantSwitcher';
+import { SidebarLogo } from './components/SidebarLogo';
 import Dashboard from './pages/Dashboard';
 import Customers from './pages/Customers';
 import Products from './pages/Products';
@@ -37,6 +44,7 @@ import MdrMaintenance from './pages/mdr/MdrMaintenance';
 import MdrCompliance from './pages/mdr/MdrCompliance';
 import FinancingCalculator from './pages/FinancingCalculator';
 import ImportCalculator from './pages/ImportCalculator';
+import ImportVkCalculation from './pages/ImportVkCalculation';
 
 function App() {
   const [theme, setTheme] = useState(() => {
@@ -97,9 +105,11 @@ function App() {
     nextcloud: '',
     ai: ''
   });
+  const [companyLogo, setCompanyLogo] = useState<string>('');
+  const [companyName, setCompanyName] = useState<string>('');
 
   useEffect(() => {
-    const fetchLinks = async () => {
+    const fetchSettings = async () => {
       try {
         const { data } = await axios.get('/api/settings');
         setIntegrationLinks({
@@ -107,11 +117,34 @@ function App() {
           nextcloud: data.nextcloud_url || '',
           ai: data.ai_url || ''
         });
+        if (data.briefkopf_logo) {
+          setCompanyLogo(data.briefkopf_logo);
+        } else {
+          setCompanyLogo('');
+        }
+        if (data.briefkopf_company) {
+          setCompanyName(data.briefkopf_company);
+        }
       } catch (error) {
-        console.error('Error fetching integration links:', error);
+        console.error('Error fetching settings:', error);
       }
     };
-    fetchLinks();
+    fetchSettings();
+
+    const handleLogoUpdated = (e: any) => {
+      if (e.detail?.logo !== undefined) {
+        setCompanyLogo(e.detail.logo);
+      }
+    };
+    const handleTenantChanged = () => {
+      fetchSettings();
+    };
+    window.addEventListener('logoUpdated', handleLogoUpdated);
+    window.addEventListener('tenantChanged', handleTenantChanged);
+    return () => {
+      window.removeEventListener('logoUpdated', handleLogoUpdated);
+      window.removeEventListener('tenantChanged', handleTenantChanged);
+    };
   }, []);
 
   const [hasActiveCalendarEntry, setHasActiveCalendarEntry] = useState(false);
@@ -125,21 +158,32 @@ function App() {
         const todayStr = new Date().toISOString().split('T')[0];
         
         const hasActive = data.some((c: any) => {
-          if (!c.reminder_date) return false;
-          if (c.assigned_user_id !== authUser.id) return false;
-          const reminderDay = c.reminder_date.split('T')[0];
-          // Check if reminder is today or in the past
-          return reminderDay <= todayStr;
+          // Check assignment: skip if assigned to another user (unless admin)
+          if (c.assigned_user_id && c.assigned_user_id !== authUser.id && authUser.role !== 'admin') return false;
+          if (!c.assigned_user_id && authUser.role !== 'admin' && authUser.id) return false;
+
+          // Sobald der Status im Kalender umgestellt wurde (z.B. Erschienen, Verschoben, Abgesagt, Nicht Erschienen),
+          // erlischt der Benachrichtigungspunkt für diesen Termin
+          if (c.appointment_status && c.appointment_status.trim() !== '') return false;
+
+          const reminderDay = c.reminder_date ? c.reminder_date.split('T')[0] : null;
+          const onsiteDay = c.onsite_visit_date ? c.onsite_visit_date.split('T')[0] : null;
+          return (reminderDay && reminderDay <= todayStr) || (onsiteDay && onsiteDay <= todayStr);
         });
-        setHasActiveCalendarEntry(hasActive);
+        setHasActiveCalendarEntry(Boolean(hasActive));
       } catch (e) {
         console.error('Error fetching calendar status:', e);
       }
     };
     fetchCalendarStatus();
+
+    window.addEventListener('calendar-updated', fetchCalendarStatus);
     // Refresh every minute
     const interval = setInterval(fetchCalendarStatus, 60000);
-    return () => clearInterval(interval);
+    return () => {
+      window.removeEventListener('calendar-updated', fetchCalendarStatus);
+      clearInterval(interval);
+    };
   }, [authUser]);
 
   const toggleTheme = () => {
@@ -358,35 +402,33 @@ function App() {
   }
 
   return (
-    <Router>
-      <div className="app-container">
-        {/* Mobile Topbar */}
-        <div className="mobile-topbar">
-          <div className="sidebar-logo" style={{ marginBottom: 0 }}>
-            <img src="/logo.png" alt="NexCRM Logo" style={{ width: '28px', height: '28px', objectFit: 'contain' }} />
-            NexCRM
+    <TenantProvider>
+      <Router>
+        <div className="app-container">
+          {/* Mobile Topbar */}
+          <div className="mobile-topbar">
+            <SidebarLogo isMobile />
+            <button 
+              className="mobile-menu-btn"
+              onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+            >
+              ☰
+            </button>
           </div>
-          <button 
-            className="mobile-menu-btn"
-            onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-          >
-            ☰
-          </button>
-        </div>
 
-        <div 
-          className={`mobile-overlay ${isMobileMenuOpen ? 'open' : ''}`} 
-          onClick={() => setIsMobileMenuOpen(false)}
-        ></div>
+          <div 
+            className={`mobile-overlay ${isMobileMenuOpen ? 'open' : ''}`} 
+            onClick={() => setIsMobileMenuOpen(false)}
+          ></div>
 
-        {/* Sidebar */}
-        <aside className={`sidebar ${isMobileMenuOpen ? 'open' : ''}`}>
-          <div className="sidebar-logo">
-            <img src="/logo.png" alt="NexCRM Logo" style={{ width: '28px', height: '28px', objectFit: 'contain' }} />
-            NexCRM
-          </div>
-          
-          <nav style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          {/* Sidebar */}
+          <aside className={`sidebar ${isMobileMenuOpen ? 'open' : ''}`}>
+            <SidebarLogo />
+
+            {/* Mandanten-Umschalter */}
+            <TenantSwitcher />
+            
+            <nav style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
             {allowedTabs.includes('dashboard') && (
               <NavLink onClick={() => setIsMobileMenuOpen(false)} to="/" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
                 <LayoutDashboard size={20} />
@@ -438,6 +480,13 @@ function App() {
                     >
                       <UserPlus size={16} />
                       In Kontakt
+                    </NavLink>
+                    <NavLink 
+                      onClick={() => setIsMobileMenuOpen(false)} to="/leads?status=Recall" 
+                      className={() => `nav-sub-item ${location.pathname === '/leads' && new URLSearchParams(location.search).get('status') === 'Recall' ? 'active' : ''}`}
+                    >
+                      <UserPlus size={16} />
+                      Recall
                     </NavLink>
                     <NavLink 
                       onClick={() => setIsMobileMenuOpen(false)} to="/leads?status=Angebot%20gesendet" 
@@ -512,6 +561,15 @@ function App() {
                       >
                         <Calculator size={16} />
                         Import-Kostenrechner
+                      </NavLink>
+                    )}
+                    {(allowedTabs.includes('procurement') || allowedTabs.includes('products')) && (
+                      <NavLink 
+                        onClick={() => setIsMobileMenuOpen(false)} to="/vk-kalkulation-import" 
+                        className={({ isActive }) => `nav-sub-item ${isActive ? 'active' : ''}`}
+                      >
+                        <Calculator size={16} />
+                        VK-Kalkulation Import
                       </NavLink>
                     )}
                     {allowedTabs.includes('products') && (
@@ -789,7 +847,7 @@ function App() {
             )}
           </nav>
 
-          <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          <div style={{ marginTop: 'auto', paddingTop: '16px', borderTop: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: '6px', flexShrink: 0 }}>
             <button className="nav-item" onClick={toggleTheme} style={{ background: 'none', border: 'none', width: '100%', cursor: 'pointer', textAlign: 'left' }}>
               {theme === 'dark' ? <Sun size={20} /> : <Moon size={20} />}
               {theme === 'dark' ? 'Helles Design' : 'Dunkles Design'}
@@ -835,6 +893,8 @@ function App() {
             <Route path="/logistics" element={allowedTabs.includes('procurement') ? <Procurement /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
             <Route path="/import-calculator" element={allowedTabs.includes('procurement') ? <ImportCalculator /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
             <Route path="/procurement/import-calculator" element={allowedTabs.includes('procurement') ? <ImportCalculator /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
+            <Route path="/vk-kalkulation-import" element={(allowedTabs.includes('procurement') || allowedTabs.includes('products')) ? <ImportVkCalculation /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
+            <Route path="/erp/vk-kalkulation-import" element={(allowedTabs.includes('procurement') || allowedTabs.includes('products')) ? <ImportVkCalculation /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
             <Route path="/sales" element={allowedTabs.includes('sales') ? <Sales /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
             <Route path="/quotes" element={allowedTabs.includes('sales') ? <Quotes /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
             <Route path="/financing" element={allowedTabs.includes('sales') ? <FinancingCalculator /> : <div style={{ padding: '40px', color: 'var(--danger)', fontWeight: 600 }}>Zugriff verweigert</div>} />
@@ -857,6 +917,7 @@ function App() {
         </main>
       </div>
     </Router>
+  </TenantProvider>
   );
 }
 

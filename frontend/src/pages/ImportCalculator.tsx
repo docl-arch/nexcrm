@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import axios from 'axios';
+import { DropZone } from '../components/DropZone';
 import { 
   Calculator, 
   Package, 
@@ -279,7 +280,8 @@ export default function ImportCalculator() {
       setShipments(loadedShipments);
       setStats(statsRes.data || null);
       setManufacturers(loadedManufacturers);
-      setProducts(loadedProducts);
+      const sortedProds = [...loadedProducts].sort((a: any, b: any) => (a.name || '').localeCompare(b.name || '', 'de', { sensitivity: 'base' }));
+      setProducts(sortedProds);
       setCustomers(loadedCustomers);
       setSalesOrders(loadedSales);
 
@@ -517,8 +519,7 @@ export default function ImportCalculator() {
   };
 
   // File Upload
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>, targetField: 'invoice' | 'packing' | 'carrier') => {
-    const file = e.target.files?.[0];
+  const uploadImportFile = async (file: File, targetField: 'invoice' | 'packing' | 'carrier') => {
     if (!file) return;
 
     const formData = new FormData();
@@ -541,6 +542,11 @@ export default function ImportCalculator() {
     } finally {
       setIsUploading(false);
     }
+  };
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>, targetField: 'invoice' | 'packing' | 'carrier') => {
+    const file = e.target.files?.[0];
+    if (file) uploadImportFile(file, targetField);
   };
 
   // Live Reactive Calculation in Editor Modal
@@ -966,7 +972,7 @@ export default function ImportCalculator() {
               Summe Landed Cost (Laufender Monat)
             </div>
             <div style={{ fontSize: '24px', fontWeight: 700, marginTop: '6px', color: '#10b981' }}>
-              € {stats.monthly_summary?.slice(-1)[0]?.total_cost?.toLocaleString('de-DE', { minimumFractionDigits: 2 }) || '0,00'}
+              € {stats.monthly_summary?.slice(-1)[0]?.total_cost?.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) || '0,00'}
             </div>
           </div>
 
@@ -1129,13 +1135,13 @@ export default function ImportCalculator() {
                       <td style={{ padding: '12px 16px' }}>
                         <div style={{ fontWeight: 600 }}>{s.goods_value?.toLocaleString('de-DE')} {s.currency}</div>
                         <div style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
-                          ≈ € {calc?.goods_value_eur?.toLocaleString('de-DE', { minimumFractionDigits: 2 })}
+                          ≈ € {calc?.goods_value_eur?.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </div>
                       </td>
 
                       <td style={{ padding: '12px 16px' }}>
                         <div style={{ fontWeight: isA ? 700 : 500, color: isA ? '#10b981' : 'inherit' }}>
-                          € {calc?.variant_a?.total_real_cost?.toLocaleString('de-DE', { minimumFractionDigits: 2 })}
+                          € {calc?.variant_a?.total_real_cost?.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </div>
                         <div style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
                           +{calc?.variant_a?.markup_percent}% Aufschlag
@@ -1144,7 +1150,7 @@ export default function ImportCalculator() {
 
                       <td style={{ padding: '12px 16px' }}>
                         <div style={{ fontWeight: isB ? 700 : 500, color: isB ? '#10b981' : 'inherit' }}>
-                          € {calc?.variant_b?.total_real_cost?.toLocaleString('de-DE', { minimumFractionDigits: 2 })}
+                          € {calc?.variant_b?.total_real_cost?.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </div>
                         <div style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
                           +{calc?.variant_b?.markup_percent}% Aufschlag
@@ -1586,7 +1592,7 @@ export default function ImportCalculator() {
                             Erfasste Positionen ({formItems.length}):
                           </span>
                           <span style={{ fontSize: '12px', color: 'var(--accent-primary)', fontWeight: 700 }}>
-                            Warenwert Positionen: {formItems.reduce((sum, it) => sum + (it.quantity * it.unit_price), 0).toLocaleString('de-DE', { minimumFractionDigits: 2 })} {currency}
+                            Warenwert Positionen: {formItems.reduce((sum, it) => sum + (it.quantity * it.unit_price), 0).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currency}
                           </span>
                         </div>
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
@@ -1836,9 +1842,18 @@ export default function ImportCalculator() {
                       {invoiceFile ? (
                         <div style={{ fontSize: '11px', color: '#10b981', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
                           <Check size={14} /> Hochgeladen
+                          <button type="button" onClick={() => setInvoiceFile('')} style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', padding: 0, marginLeft: '4px' }} title="Entfernen">
+                            <X size={12} />
+                          </button>
                         </div>
                       ) : (
-                        <input type="file" onChange={e => handleFileUpload(e, 'invoice')} style={{ fontSize: '11px' }} />
+                        <DropZone
+                          variant="compact"
+                          accept=".pdf,.xlsx,.xls,.png,.jpg,.jpeg"
+                          onFilesSelected={files => uploadImportFile(files[0], 'invoice')}
+                          label="Hier ablegen / wählen"
+                          style={{ minHeight: '32px', padding: '4px 8px', fontSize: '11px' }}
+                        />
                       )}
                     </div>
 
@@ -1847,9 +1862,18 @@ export default function ImportCalculator() {
                       {packingListFile ? (
                         <div style={{ fontSize: '11px', color: '#10b981', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
                           <Check size={14} /> Hochgeladen
+                          <button type="button" onClick={() => setPackingListFile('')} style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', padding: 0, marginLeft: '4px' }} title="Entfernen">
+                            <X size={12} />
+                          </button>
                         </div>
                       ) : (
-                        <input type="file" onChange={e => handleFileUpload(e, 'packing')} style={{ fontSize: '11px' }} />
+                        <DropZone
+                          variant="compact"
+                          accept=".pdf,.xlsx,.xls,.png,.jpg,.jpeg"
+                          onFilesSelected={files => uploadImportFile(files[0], 'packing')}
+                          label="Hier ablegen / wählen"
+                          style={{ minHeight: '32px', padding: '4px 8px', fontSize: '11px' }}
+                        />
                       )}
                     </div>
 
@@ -1858,9 +1882,18 @@ export default function ImportCalculator() {
                       {carrierOfferFile ? (
                         <div style={{ fontSize: '11px', color: '#10b981', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
                           <Check size={14} /> Hochgeladen
+                          <button type="button" onClick={() => setCarrierOfferFile('')} style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', padding: 0, marginLeft: '4px' }} title="Entfernen">
+                            <X size={12} />
+                          </button>
                         </div>
                       ) : (
-                        <input type="file" onChange={e => handleFileUpload(e, 'carrier')} style={{ fontSize: '11px' }} />
+                        <DropZone
+                          variant="compact"
+                          accept=".pdf,.xlsx,.xls,.png,.jpg,.jpeg"
+                          onFilesSelected={files => uploadImportFile(files[0], 'carrier')}
+                          label="Hier ablegen / wählen"
+                          style={{ minHeight: '32px', padding: '4px 8px', fontSize: '11px' }}
+                        />
                       )}
                     </div>
                   </div>

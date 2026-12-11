@@ -20,11 +20,23 @@ export function useTableSort<T>(data: T[], defaultSortField?: keyof T, defaultSo
   };
 
   const sortedData = useMemo(() => {
+    if (!data || !Array.isArray(data)) return [];
     if (!sortField || !sortDirection) return data;
 
     return [...data].sort((a, b) => {
-      const aValue = a[sortField];
-      const bValue = b[sortField];
+      let aValue: any = a;
+      let bValue: any = b;
+      
+      if (typeof sortField === 'string') {
+        const fields = sortField.split('.');
+        for (const f of fields) {
+          aValue = aValue ? aValue[f as keyof typeof aValue] : null;
+          bValue = bValue ? bValue[f as keyof typeof bValue] : null;
+        }
+      } else {
+        aValue = a[sortField];
+        bValue = b[sortField];
+      }
 
       if (aValue === bValue) return 0;
       if (aValue === null || aValue === undefined) return 1;
@@ -45,8 +57,11 @@ export function useTableSort<T>(data: T[], defaultSortField?: keyof T, defaultSo
 
   return {
     sortedData,
+    items: sortedData,
     sortField,
     sortDirection,
-    handleSort
+    sortConfig: { key: sortField, direction: sortDirection },
+    handleSort,
+    requestSort: handleSort
   };
 }

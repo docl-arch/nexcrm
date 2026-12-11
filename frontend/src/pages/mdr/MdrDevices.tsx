@@ -22,6 +22,7 @@ import {
   FileCheck,
   ChevronRight
 } from 'lucide-react';
+import { DropZone } from '../../components/DropZone';
 
 export default function MdrDevices() {
   const [devices, setDevices] = useState<any[]>([]);
@@ -86,7 +87,8 @@ export default function MdrDevices() {
       ]);
       setDevices(devRes.data || []);
       setModels(modRes.data || []);
-      setProducts(prodRes.data || []);
+      const sortedProds = (prodRes.data || []).sort((a: any, b: any) => (a.name || '').localeCompare(b.name || '', 'de', { sensitivity: 'base' }));
+      setProducts(sortedProds);
       setCustomers(custRes.data || []);
     } catch (e) {
       console.error('Error fetching devices', e);
@@ -888,11 +890,12 @@ export default function MdrDevices() {
                   </div>
                   <div>
                     <label style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>Datei auswählen</label>
-                    <input 
-                      type="file" 
-                      className="form-control"
-                      onChange={e => setUploadFile(e.target.files?.[0] || null)}
-                      required
+                    <DropZone
+                      variant="compact"
+                      selectedFiles={uploadFile}
+                      onClearSelected={() => setUploadFile(null)}
+                      onFilesSelected={files => setUploadFile(files[0] || null)}
+                      label="Datei hier ablegen oder klicken"
                     />
                   </div>
                   <button 
